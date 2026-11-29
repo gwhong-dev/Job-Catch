@@ -4,7 +4,8 @@
 
 ## 진행 중
 
-- 없음
+- 메일 멈춤 (11/24~ 매일 `설정 TOML 형식 오류 (줄 9)`): Secret `JOBCATCH_CONFIG` 를 PowerShell `Get-Content` 파이프로 올려 한글 · 따옴표가 깨짐.
+  고침: 오류에 Secret 인코딩 안내 추가, README · 이 문서 명령을 `cmd /c "... < config.toml"` 로. 남은 일: 사용자가 Secret 다시 올리고 Run workflow 로 메일 확인
 
 ## 해야 할 일
 
@@ -15,7 +16,8 @@
 ## 검토할 일
 
 - 로컬 `config.toml` ↔ Secret `JOBCATCH_CONFIG` 동기화. 고치면:
-  `Get-Content C:\dev\Job-Catch\config.toml -Raw | gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch`
+  `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
+  (`Get-Content` 파이프는 한글이 깨져 11/24~ 메일이 멈췄음, 쓰지 말 것)
 - 사람인 수집 실패 경고 (GitHub 서버에서 240→160건): 며칠 지켜보기
 - 적합도 '하' 공고 거르기 · 아래로 내리기: 며칠 메일 보고 결정
 - `max_detail_lookups` 60 vs 예시 150

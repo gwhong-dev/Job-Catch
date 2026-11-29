@@ -42,6 +42,22 @@ class ConfigTest(unittest.TestCase):
             load_config({"JOBCATCH_CONFIG": "keywords = [비밀키워드"}, self.path)
         self.assertNotIn("비밀키워드", str(ctx.exception))
 
+    def test_garbled_secret_hints_encoding(self):
+        # PowerShell 5.1 Get-Content 가 UTF-8 파일을 CP949 로 읽으면 닫는 따옴표가 먹힌다
+        # 'education = "초대졸"' 이 실제로 깨진 모양 (2026-11-24 Secret)
+        garbled = 'education = "珥덈?議?\n' + MIN.format(name="A")
+        with self.assertRaises(ConfigError) as ctx:
+            load_config({"JOBCATCH_CONFIG": garbled}, self.path)
+        msg = str(ctx.exception)
+        self.assertIn("줄 1", msg)
+        self.assertIn("UTF-8", msg)
+
+    def test_broken_file_has_no_secret_hint(self):
+        self.path.write_text("keywords = [", encoding="utf-8")
+        with self.assertRaises(ConfigError) as ctx:
+            load_config({}, self.path)
+        self.assertNotIn("Secret", str(ctx.exception))
+
     def test_unknown_site_rejected(self):
         bad = MIN.format(name="A").replace('["saramin"]', '["wanted"]')
         with self.assertRaises(ConfigError):

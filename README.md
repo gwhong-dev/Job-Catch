@@ -42,6 +42,14 @@ PC 를 켜 두지 않아도 GitHub 서버가 매일 06:30(한국 시간)에 돌�
    | Secret | `GEMINI_API_KEY` | 3번의 키 (없으면 AI 없이 규칙 요약만 씀) |
 
    검색 기준도 **Secret** 에 둡니다. Variable 에 넣으면 공개 저장소의 실행 로그에 그 내용이 그대로 찍힙니다. Secret 은 저장 뒤 다시 볼 수 없으니, 원본은 내 PC 의 `config.toml` 에 두고 고칠 때마다 Secret 을 통째로 다시 붙여 넣으세요.
+
+   **Secret 다시 올리기**: 웹 화면에 붙여 넣거나, 명령으로 올릴 때는 파일을 바이트 그대로 넘깁니다.
+
+   ```powershell
+   cmd /c "gh secret set JOBCATCH_CONFIG --repo <내 저장소> < config.toml"
+   ```
+
+   Windows PowerShell 5.1 의 `Get-Content config.toml -Raw | gh secret set ...` 는 UTF-8 파일을 시스템 인코딩(CP949)으로 읽어 한글 · 따옴표가 깨지고, 다음 실행부터 `설정 TOML 형식 오류` 로 메일이 멈춥니다.
 6. **Actions 탭에서 워크플로 켜기**: fork 한 저장소는 예약 실행이 기본으로 꺼져 있습니다. `daily-mail` 을 고르고 **Run workflow** 로 한 번 돌려 메일이 오는지 확인합니다.
 7. **첫 실행 로그 확인**: "수집 · 메일 발송" 단계 로그에서
    - env 값이 모두 `***` 로 가려져 있는지
