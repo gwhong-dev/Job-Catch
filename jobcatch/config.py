@@ -95,7 +95,14 @@ def load_config(env: Mapping[str, str], path: Path) -> Config:
         data = tomllib.loads(_read_text(env, path))
     except tomllib.TOMLDecodeError as err:
         m = re.search(r"line (\d+)", str(err))
-        raise ConfigError(f"설정 TOML 형식 오류 (줄 {m.group(1) if m else '?'})") from None
+        msg = f"설정 TOML 형식 오류 (줄 {m.group(1) if m else '?'})"
+        if env.get("JOBCATCH_CONFIG", "").strip():
+            # 2026-11-24: PowerShell Get-Content 가 UTF-8 을 CP949 로 읽어 한글 · 따옴표가 깨진 채 올라감
+            msg += (
+                ". Secret JOBCATCH_CONFIG 의 한글이 깨졌을 수 있습니다: "
+                "config.toml 을 UTF-8 그대로 다시 올리세요 (README 'Secret 다시 올리기')"
+            )
+        raise ConfigError(msg) from None
 
     run = _table(data, "run")
     ai_model = _table(data, "ai").get("model", DEFAULT_MODEL)

@@ -15,7 +15,8 @@
 ## 검토할 일
 
 - 로컬 `config.toml` ↔ Secret `JOBCATCH_CONFIG` 동기화. 고치면:
-  `Get-Content C:\dev\Job-Catch\config.toml -Raw | gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch`
+  `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
+  (`Get-Content` 파이프는 한글이 깨져 11/24~ 메일이 멈췄음, 쓰지 말 것)
 - 사람인 수집 실패 경고 (GitHub 서버에서 240→160건): 며칠 지켜보기
 - 적합도 '하' 공고 거르기 · 아래로 내리기: 며칠 메일 보고 결정
 - `max_detail_lookups` 60 vs 예시 150
@@ -23,6 +24,9 @@
 
 ## 완료
 
+- 메일 멈춤 수정 PR #9 (11/24~11/30 매일 `설정 TOML 형식 오류 (줄 9)`)
+  - 원인: Secret 을 PowerShell `Get-Content` 파이프로 올려 CP949 로 깨짐. 오류에 Secret 인코딩 안내, 올리는 명령은 `cmd /c "... < config.toml"`
+  - Secret 다시 올린 뒤 손 실행 성공 (11/30, 새 공고 38 · AI 요약 38/38 · 메일 발송 완료)
 - 운영 안전장치 PR (브랜치 `claude/ops-guards-4e1bf8`)
   - 카카오 키는 있는데 집 주소가 비면 로그 `경고: 통근 계산 꺼짐 (집 주소 없음)` + 메일 맨 위 경고
   - AI 실패를 원인별 건수로 로그 (`실패 10 (HTTP 500: 6 · 시간 초과: 4)`)
