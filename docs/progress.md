@@ -4,8 +4,7 @@
 
 ## 진행 중
 
-- 메일 멈춤 (11/24~ 매일 `설정 TOML 형식 오류 (줄 9)`): Secret `JOBCATCH_CONFIG` 를 PowerShell `Get-Content` 파이프로 올려 한글 · 따옴표가 깨짐.
-  고침: 오류에 Secret 인코딩 안내 추가, README · 이 문서 명령을 `cmd /c "... < config.toml"` 로. 남은 일: 사용자가 Secret 다시 올리고 Run workflow 로 메일 확인
+- 없음
 
 ## 해야 할 일
 
@@ -25,6 +24,9 @@
 
 ## 완료
 
+- 메일 멈춤 수정 PR #9 (11/24~11/30 매일 `설정 TOML 형식 오류 (줄 9)`)
+  - 원인: Secret 을 PowerShell `Get-Content` 파이프로 올려 CP949 로 깨짐. 오류에 Secret 인코딩 안내, 올리는 명령은 `cmd /c "... < config.toml"`
+  - Secret 다시 올린 뒤 손 실행 성공 (11/30, 새 공고 38 · AI 요약 38/38 · 메일 발송 완료)
 - 운영 안전장치 PR (브랜치 `claude/ops-guards-4e1bf8`)
   - 카카오 키는 있는데 집 주소가 비면 로그 `경고: 통근 계산 꺼짐 (집 주소 없음)` + 메일 맨 위 경고
   - AI 실패를 원인별 건수로 로그 (`실패 10 (HTTP 500: 6 · 시간 초과: 4)`)
