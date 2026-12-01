@@ -38,6 +38,21 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn("if: success()", step)
             self.assertIn("actions/cache/save@", step)
 
+    def test_failure_alert_mail(self):
+        # 11/24~11/30 실패를 6일 몰랐다: 실패하면 알림 메일, pipefail 로 tee 가 실패를 삼키지 않게
+        text = WORKFLOW.read_text(encoding="utf-8")
+        run = text.split("python run.py", 1)[0].rsplit("- name:", 1)[1]
+        self.assertIn("shell: bash", run)
+        self.assertIn("| tee data/run.log", text)
+        step = text.split("- name: 실패 알림 메일", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: failure()", step)
+        self.assertIn("python -m jobcatch.alert", step)
+        self.assertIn("MAIL_TO: ${{ secrets.MAIL_TO }}", step)
+        self.assertNotIn("JOBCATCH_CONFIG", step)
+        save = text.split("- name: 실패 알림 날짜 저장", 1)[1]
+        self.assertIn("if: failure()", save)
+        self.assertEqual(text.count("path: data/alerted.json"), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

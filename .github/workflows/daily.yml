@@ -54,11 +54,24 @@ jobs:
           key: sent-${{ github.run_id }}
           restore-keys: sent-
 
+      # 실패 알림을 그날 한 번만 보냈는지
+      - name: 실패 알림 날짜 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: data/alerted.json
+          key: alerted-${{ github.run_id }}
+          restore-keys: alerted-
+
       # 검색 기준도 Secret 으로 넘긴다: Variable 은 공개 로그의 env 블록에 평문으로 찍힌다
       - name: 수집 · 메일 발송
         # force 는 boolean 입력이라 '--force' 아니면 빈 문자열만 들어간다 (예약 실행은 빈 문자열)
-        run: python run.py ${{ inputs.force && '--force' || '' }}
+        # 출력을 data/run.log 에도 남겨 실패 알림 메일에 끝 몇 줄을 싣는다 (pipefail 로 실패는 그대로)
+        shell: bash
+        run: |
+          mkdir -p data
+          python run.py ${{ inputs.force && '--force' || '' }} 2>&1 | tee data/run.log
         env:
+          PYTHONUNBUFFERED: "1"  # 파이프로 넘겨도 출력 순서 그대로
           JOBCATCH_CONFIG: ${{ secrets.JOBCATCH_CONFIG }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
@@ -79,3 +92,19 @@ jobs:
         with:
           path: data/sent.json
           key: sent-${{ github.run_id }}
+
+      # 메일 대신 실패만 있던 날(11/24~11/30)을 바로 알도록. 앞 단계 어디서 멈춰도 돈다
+      - name: 실패 알림 메일
+        if: failure()
+        run: python -m jobcatch.alert
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+
+      - name: 실패 알림 날짜 저장
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: data/alerted.json
+          key: alerted-${{ github.run_id }}
