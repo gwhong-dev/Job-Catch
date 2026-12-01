@@ -1,9 +1,14 @@
 name: daily-mail
 
-# 매일 06:30 KST (UTC 21:30). 예약 실행은 늦어질 수 있어 7시보다 30분 당겨 둔다.
+# 매일 06:30 KST (UTC 21:30). GitHub 예약은 몇 시간 늦거나 통째로 빠진다 (2026-12-01 누락).
+# 그래서 여러 번 걸어 둔다: 그날 먼저 성공한 한 번만 메일을 보내고 나머지는 sent.json 으로 건너뛴다.
 on:
   schedule:
     - cron: "30 21 * * *"
+    - cron: "17 22 * * *"
+    - cron: "47 22 * * *"
+    - cron: "23 23 * * *"
+    - cron: "53 0 * * *"
   workflow_dispatch:
     inputs:
       force:
