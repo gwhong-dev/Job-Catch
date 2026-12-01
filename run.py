@@ -77,6 +77,8 @@ def main(
           f" · 통근 계산 {commute_n}건")
     for site in digest.failed_sites:
         print(f"경고: {mail.SITE_NAMES.get(site, site)} 수집 실패", file=sys.stderr)
+    for reason in collected.errors:
+        print(f"  실패 이유: {reason}", file=sys.stderr)
     if digest.commute_no_home:
         print("경고: 통근 계산 꺼짐 (집 주소 없음)", file=sys.stderr)
     if digest.commute_failed:
