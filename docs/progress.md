@@ -8,8 +8,9 @@
 
 ## 해야 할 일
 
-- B 외부 예약 (사용자 보류, 비용 없음 확인됨): cron-job.org 가 06:30 KST(시간대 Asia/Seoul)에 `workflow_dispatch` 호출.
-  이 저장소 Actions 쓰기 권한만 가진 fine-grained 토큰, 토큰 만료 알림 장치 필요
+- 외부 예약 (사용자 결정 대기): GitHub 예약은 다섯 번 걸어도 다 같이 늦는다 (12/1 은 12.5시간 늦음). 외부에서 06:30 KST 에 `workflow_dispatch` 호출 필요
+  - 가) 내 PC 작업 스케줄러: `gh workflow run daily.yml --ref main`, '절전 깨우기 · 놓치면 바로 실행'. 토큰 새로 안 만듦, PC 가 꺼져 있으면 안 됨
+  - 나) cron-job.org + fine-grained 토큰 (이 저장소 Actions 쓰기만): PC 상관없음, 토큰 만료 관리 필요
 
 ## 검토할 일
 
@@ -22,6 +23,10 @@
 - PR #6 검증의 남은 작은 문제: temperature 0, 이미지 stream 없이 받기, data-src 지연 로딩 이미지, 기록 fit null→"None"
 
 ## 완료
+
+- 실패 알림 메일 PR (브랜치 `fix/failure-mail`)
+  - 실행이 실패하면 그날(KST) 한 번 `[Job-Catch] MM/DD 실행 실패` 메일: 로그 끝 15줄 + 실행 로그 링크. 예약 다섯 번이 다 실패해도 한 통 (`data/alerted.json`, 캐시 `alerted-`)
+  - 실행 출력을 `data/run.log` 에 tee (pipefail 로 실패 그대로)
 
 - 예약 누락 · 사람인 수집 실패 PR (브랜치 `fix/schedule-fallback`)
   - 12/1 예약 실행이 통째로 빠짐 (GitHub 예약은 3~8시간 늦거나 빠짐). 예약을 06:30 · 07:17 · 07:47 · 08:23 · 09:53 KST 다섯 번 걸고, 하루 한 번 발송 장치로 중복 막음
