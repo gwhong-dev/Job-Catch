@@ -8,11 +8,12 @@
 
 ## 해야 할 일
 
-- 외부 예약 (사용자 결정 대기): GitHub 예약은 다섯 번 걸어도 다 같이 늦는다 (12/1 은 12.5시간 늦음). 외부에서 06:30 KST 에 `workflow_dispatch` 호출 필요
-  - 가) 내 PC 작업 스케줄러: `gh workflow run daily.yml --ref main`, '절전 깨우기 · 놓치면 바로 실행'. 토큰 새로 안 만듦, PC 가 꺼져 있으면 안 됨
-  - 나) cron-job.org + fine-grained 토큰 (이 저장소 Actions 쓰기만): PC 상관없음, 토큰 만료 관리 필요
+- 없음
 
 ## 검토할 일
+
+- PC 예약 (`JobCatchDaily`, 매일 06:30): 다음 날 아침 `C:\ProgramData\JobCatch\trigger.log` 에 `started` 가 찍혔는지 확인.
+  배터리에서는 Windows 가 절전 깨우기 타이머를 꺼 둠(전원 옵션 '절전 모드 해제 타이머 허용' DC=사용 안 함): 충전기 꽂아 두거나, 놓치면 켜질 때 바로 실행
 
 - 로컬 `config.toml` ↔ Secret `JOBCATCH_CONFIG` 동기화. 고치면:
   `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
@@ -23,6 +24,12 @@
 - PR #6 검증의 남은 작은 문제: temperature 0, 이미지 stream 없이 받기, data-src 지연 로딩 이미지, 기록 fit null→"None"
 
 ## 완료
+
+- PC 작업 스케줄러 예약 PR (브랜치 `feat/pc-trigger`)
+  - GitHub 예약은 다섯 번 걸어도 다 같이 늦음 (12/2 는 08:08 까지 한 번도 안 돔). 내 PC 가 06:30 에 `gh workflow run daily.yml --ref main` 호출
+  - `scripts/register-pc-trigger.ps1` 로 등록 (절전 깨우기 · 놓치면 켜질 때 바로 · 네트워크 안 되면 30초마다 10분). 로그 `C:\ProgramData\JobCatch\trigger.log`
+  - 사용자 폴더 경로가 한글이라 작업 스케줄러가 스크립트를 못 찾음(0xFFFD0000) → ProgramData 에 둠
+  - 12/2 08:09 손으로 한 번 돌려 워크플로 시작 확인
 
 - 실패 알림 메일 PR (브랜치 `fix/failure-mail`)
   - 실행이 실패하면 그날(KST) 한 번 `[Job-Catch] MM/DD 실행 실패` 메일: 로그 끝 15줄 + 실행 로그 링크. 예약 다섯 번이 다 실패해도 한 통 (`data/alerted.json`, 캐시 `alerted-`)
