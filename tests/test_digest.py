@@ -108,6 +108,19 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(c.failed_sites, ["saramin"])
         self.assertEqual(c.errors, ["사람인 응답 403 (page 1)"])
 
+    def test_blocked_site_not_retried_again(self):
+        # 사이트가 통째로 막힌 날 검색어마다 90초씩 쉬면 30분 제한을 넘길 수 있다
+        calls = []
+        cfg = config()
+        cfg.tracks[0].keywords = ["a", "b", "c"]
+
+        def down(*a):
+            calls.append(1)
+            raise RuntimeError("사람인 응답 403 (page 1)")
+
+        collect(cfg, TODAY, {"saramin": down, "jobkorea": lambda *a: [job("2", "jobkorea")]}, NO_SLEEP)
+        self.assertEqual(len(calls), 3 + 1 + 1)
+
     def test_error_reason_hides_url(self):
         # requests 오류 메시지에는 검색어가 든 주소가 들어 있어 공개 로그에 남기면 안 된다
         def down(*a):

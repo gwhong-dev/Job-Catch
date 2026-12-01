@@ -74,7 +74,9 @@ def collect(
                     sleep(cfg.delay_sec)
                 first = False
                 found = None
-                for attempt in range(SEARCH_TRIES):
+                # 이미 끝내 실패한 사이트는 막힌 것으로 보고 다시 하지 않는다 (30분 제한 안에 메일까지 가도록)
+                tries = 1 if site in failed else SEARCH_TRIES
+                for attempt in range(tries):
                     if attempt:
                         sleep(RETRY_WAIT_SEC * attempt)
                     try:
