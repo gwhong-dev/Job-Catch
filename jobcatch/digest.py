@@ -43,6 +43,17 @@ class Collected:
     jobs: list[Job]
     failed_sites: list[str]
     counts: dict[str, int] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)  # 끝내 실패한 검색의 이유 (검색어 · 주소는 넣지 않음)
+
+
+SEARCH_TRIES = 3
+RETRY_WAIT_SEC = 30.0  # 사이트가 잠깐 막았을 때 바로 다시 두드리지 않도록 넉넉히
+
+
+def _reason(err: Exception) -> str:
+    """공개 로그용 실패 이유. 우리 RuntimeError 는 응답 코드 · 페이지만 담고,
+    requests 오류 메시지에는 검색어가 든 주소가 있어 이름만 남긴다."""
+    return str(err) if type(err) is RuntimeError else type(err).__name__
 
 
 def collect(
@@ -52,6 +63,7 @@ def collect(
     jobs: list[Job] = []
     keys: set[str] = set()
     failed: list[str] = []
+    errors: list[str] = []
     counts: dict[str, int] = {}
     first = True
     for track in cfg.tracks:
@@ -61,11 +73,21 @@ def collect(
                 if not first:
                     sleep(cfg.delay_sec)
                 first = False
-                try:
-                    found = fetchers[site](keyword, track.career, cfg.max_pages, cfg.delay_sec, today)
-                except Exception:
+                found = None
+                # 이미 끝내 실패한 사이트는 막힌 것으로 보고 다시 하지 않는다 (30분 제한 안에 메일까지 가도록)
+                tries = 1 if site in failed else SEARCH_TRIES
+                for attempt in range(tries):
+                    if attempt:
+                        sleep(RETRY_WAIT_SEC * attempt)
+                    try:
+                        found = fetchers[site](keyword, track.career, cfg.max_pages, cfg.delay_sec, today)
+                        break
+                    except Exception as err:
+                        last = err
+                if found is None:
                     if site not in failed:
                         failed.append(site)
+                    errors.append(_reason(last))
                     continue
                 counts[site] += len(found)
                 for j in found:
@@ -77,7 +99,7 @@ def collect(
     for site, n in counts.items():
         if n == 0 and site not in failed:
             failed.append(site)
-    return Collected(jobs=jobs, failed_sites=failed, counts=counts)
+    return Collected(jobs=jobs, failed_sites=failed, counts=counts, errors=errors)
 
 
 @dataclass

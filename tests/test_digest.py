@@ -77,6 +77,59 @@ class CollectTest(unittest.TestCase):
         self.assertEqual([j.key for j in c.jobs], ["saramin:1"])
         self.assertEqual(c.jobs[0].track, "설계")
 
+    def test_retries_flaky_search(self):
+        # 2026-12-01: GitHub 서버에서 사람인 검색어 하나가 한 번 실패해 그 검색어 결과(80건)를 통째로 잃음
+        calls = []
+
+        def flaky(*a):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("사람인 응답 302 (page 2)")
+            return [job("1")]
+
+        slept = []
+        c = collect(config(), TODAY, {"saramin": flaky, "jobkorea": lambda *a: [job("2", "jobkorea")]},
+                    slept.append)
+        self.assertEqual(c.failed_sites, [])
+        self.assertEqual(c.counts["saramin"], 1)
+        self.assertEqual(c.errors, [])
+        self.assertIn(30.0, slept)  # 다시 하기 전 넉넉히 쉰다
+
+    def test_gives_up_after_retries_and_keeps_reason(self):
+        calls = []
+
+        def down(*a):
+            calls.append(1)
+            raise RuntimeError("사람인 응답 403 (page 1)")
+
+        c = collect(config(), TODAY, {"saramin": down, "jobkorea": lambda *a: [job("2", "jobkorea")]},
+                    NO_SLEEP)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(c.failed_sites, ["saramin"])
+        self.assertEqual(c.errors, ["사람인 응답 403 (page 1)"])
+
+    def test_blocked_site_not_retried_again(self):
+        # 사이트가 통째로 막힌 날 검색어마다 90초씩 쉬면 30분 제한을 넘길 수 있다
+        calls = []
+        cfg = config()
+        cfg.tracks[0].keywords = ["a", "b", "c"]
+
+        def down(*a):
+            calls.append(1)
+            raise RuntimeError("사람인 응답 403 (page 1)")
+
+        collect(cfg, TODAY, {"saramin": down, "jobkorea": lambda *a: [job("2", "jobkorea")]}, NO_SLEEP)
+        self.assertEqual(len(calls), 3 + 1 + 1)
+
+    def test_error_reason_hides_url(self):
+        # requests 오류 메시지에는 검색어가 든 주소가 들어 있어 공개 로그에 남기면 안 된다
+        def down(*a):
+            raise ConnectionError("https://example.com/?searchword=비밀키워드")
+
+        c = collect(config(), TODAY, {"saramin": down, "jobkorea": lambda *a: [job("2", "jobkorea")]},
+                    NO_SLEEP)
+        self.assertEqual(c.errors, ["ConnectionError"])
+
     def test_zero_is_failure(self):
         c = collect(config(), TODAY, {"saramin": lambda *a: [job("1")], "jobkorea": lambda *a: []}, NO_SLEEP)
         self.assertIn("jobkorea", c.failed_sites)
