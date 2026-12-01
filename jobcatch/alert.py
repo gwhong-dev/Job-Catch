@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import json
 import os
+import smtplib
 import sys
 from datetime import date, datetime, timedelta, timezone
+from email.mime.text import MIMEText
 from html import escape
 from pathlib import Path
 from typing import Callable, Mapping
 
-from . import mail
+# 패키지 설치(pip)가 실패한 날에도 보내야 해서 표준 라이브러리만 쓴다 (jobcatch.mail 은 requests · bs4 까지 불러옴)
 
 KST = timezone(timedelta(hours=9))
 TAIL_LINES = 15
@@ -35,8 +37,19 @@ def _tail(log: Path) -> str:
     return "\n".join(lines[-TAIL_LINES:]) or "(출력 없음)"
 
 
+def send(subject: str, html_body: str, env: Mapping[str, str]) -> None:
+    for name in ("GMAIL_USER", "GMAIL_APP_PASSWORD", "MAIL_TO"):
+        if not env.get(name):
+            raise RuntimeError(f"메일 설정 누락: {name}")
+    msg = MIMEText(html_body, "html", "utf-8")
+    msg["Subject"], msg["From"], msg["To"] = subject, env["GMAIL_USER"], env["MAIL_TO"]
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+        smtp.login(env["GMAIL_USER"], env["GMAIL_APP_PASSWORD"])
+        smtp.send_message(msg)
+
+
 def notify(env: Mapping[str, str], today: date, log: Path, mark: Path,
-           sender: Callable[[str, str, Mapping[str, str]], None] = mail.send) -> bool:
+           sender: Callable[[str, str, Mapping[str, str]], None] = send) -> bool:
     """오늘 처음 실패했으면 알림을 보내고 True. 이미 보냈으면 False (예약 다섯 번이 모두 실패해도 한 통)."""
     if _last_alert(mark) == today:
         print("오늘 실패 알림 이미 보냄 — 건너뜀")

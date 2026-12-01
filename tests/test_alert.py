@@ -1,3 +1,5 @@
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date
@@ -56,6 +58,19 @@ class AlertTest(unittest.TestCase):
         self.log.write_text("<script>x</script>", encoding="utf-8")
         notify(ENV, TODAY, self.log, self.mark, self.send)
         self.assertNotIn("<script>", self.sent[0][1])
+
+    def test_works_without_installed_packages(self):
+        # pip install 이 실패한 날에도 알림이 가야 한다: requests · bs4 없이 불러와져야 함
+        code = ("import sys; sys.modules['requests'] = None; sys.modules['bs4'] = None; "
+                "import jobcatch.alert")
+        root = Path(__file__).resolve().parent.parent
+        r = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_missing_mail_secret_raises(self):
+        from jobcatch.alert import send
+        with self.assertRaises(RuntimeError):
+            send("s", "b", {})
 
 
 if __name__ == "__main__":
