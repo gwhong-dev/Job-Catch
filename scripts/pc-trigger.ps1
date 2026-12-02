@@ -9,6 +9,8 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 $log = Join-Path $dir 'trigger.log'
 function Write-Log($text) { Add-Content -Path $log -Value ("{0:yyyy-MM-dd HH:mm:ss} {1}" -f (Get-Date), $text) }
 
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Log 'gh not found on PATH'; exit 1 }
+
 # Right after waking from sleep the network may not be up yet: try for about 10 minutes.
 for ($try = 1; $try -le 20; $try++) {
     $out = & gh workflow run daily.yml --repo gwhong-dev/Job-Catch --ref main 2>&1
