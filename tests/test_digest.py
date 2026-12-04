@@ -6,7 +6,7 @@ from jobcatch.commute import KakaoUnavailable
 from jobcatch.config import Common, Config, Track
 from jobcatch.digest import build, collect
 from jobcatch.history import Entry
-from jobcatch.models import Detail, Job
+from jobcatch.models import Company, Detail, Job
 
 TODAY = date(2026, 11, 22)
 NO_SLEEP = lambda s: None  # noqa: E731
@@ -540,6 +540,17 @@ class AiStageTest(unittest.TestCase):
         ai = RecordingAi()
         d, _ = build(collected(), config(), entries, TODAY, ai=ai)
         self.assertEqual((d.closing[0].fit, d.closing[0].fit_reason), ("상", "옛 이유"))
+        self.assertEqual(ai.bodies, [])
+
+    def test_realert_uses_history_ai_extras_without_call(self):
+        info = Company(intro="소개")
+        entries = {"saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY,
+                                      fit="상", image_text="이미지 글자", company_info=info,
+                                      homepage="https://example.com")}
+        ai = RecordingAi()
+        d, _ = build(collected(), config(), entries, TODAY, ai=ai)
+        c = d.closing[0]
+        self.assertEqual((c.image_text, c.company_info, c.homepage), ("이미지 글자", info, "https://example.com"))
         self.assertEqual(ai.bodies, [])
 
     def test_no_ai_digest_ai_none(self):

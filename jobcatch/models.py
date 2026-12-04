@@ -33,7 +33,7 @@ class Job:
     group: str = ""  # 갈래 안 세부 묶음
     fit: str = ""  # AI 적합도: 상 · 중 · 하 (모르면 빈 값)
     fit_reason: str = ""
-    # AI 가 채우는 값 (보낸 기록에 저장하지 않음): 이미지 공고의 글자, 회사 정보, 회사 홈페이지
+    # AI 가 채우는 값 (보낸 기록에도 저장해 다시 알림 카드가 그대로 씀): 이미지 공고의 글자, 회사 정보, 회사 홈페이지
     image_text: str = ""
     company_info: "Company | None" = None
     homepage: str = ""

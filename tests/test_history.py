@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from jobcatch import history
-from jobcatch.models import Job
+from jobcatch.models import Company, Job
 
 TODAY = date(2026, 11, 22)
 
@@ -42,6 +42,35 @@ class HistoryTest(unittest.TestCase):
             "deadline": None, "first_sent": "2026-11-20"}}), encoding="utf-8")
         e = history.load(self.path)["saramin:1"]
         self.assertEqual((e.fit, e.fit_reason), ("", ""))
+
+    def test_ai_extras_roundtrip(self):
+        j = job("1", TODAY + timedelta(days=3))
+        j.image_text = "주요업무 - 설계"
+        j.company_info = Company(intro="소개", talent="도전")
+        j.homepage = "https://example.com"
+        entries = {}
+        history.record(entries, [j], TODAY)
+        history.save(self.path, entries)
+        e = history.load(self.path)["saramin:1"]
+        self.assertEqual(e.image_text, "주요업무 - 설계")
+        self.assertEqual(e.company_info, Company(intro="소개", talent="도전"))
+        self.assertEqual(e.homepage, "https://example.com")
+
+    def test_old_entry_without_ai_extras_loads_empty(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({"saramin:1": {
+            "title": "t", "company": "c", "url": "u", "source": "saramin", "track": "설계",
+            "deadline": None, "first_sent": "2026-11-20", "company_info": "깨진 값"}}), encoding="utf-8")
+        e = history.load(self.path)["saramin:1"]
+        self.assertEqual((e.image_text, e.company_info, e.homepage), ("", None, ""))
+
+    def test_empty_company_info_loads_none(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({"saramin:1": {
+            "title": "t", "company": "c", "url": "u", "source": "saramin", "track": "설계",
+            "deadline": None, "first_sent": "2026-11-20",
+            "company_info": {"intro": "", "business": ""}}}), encoding="utf-8")
+        self.assertIsNone(history.load(self.path)["saramin:1"].company_info)
 
     def test_body_and_images_not_saved(self):
         j = job("1")
