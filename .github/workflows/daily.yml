@@ -26,7 +26,8 @@ concurrency:
 jobs:
   mail:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 수집 + 상세 15분 + AI(회사 홈페이지 읽기 포함) 16분 + 여유. 2026-12-03 30 → 45분
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 

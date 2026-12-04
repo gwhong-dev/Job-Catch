@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Mapping
 
-from jobcatch import history, jobkorea, mail, saramin
+from jobcatch import company, history, jobkorea, mail, saramin
 from jobcatch.ai import Gemini
 from jobcatch.commute import Kakao
 from jobcatch.config import ConfigError, load_config
@@ -41,6 +41,7 @@ def main(
     details: dict[str, DetailFetcher] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     ai_factory: Callable[[str, str], object] = Gemini,
+    gather: Callable = company.gather,
 ) -> int:
     dry_run = "--dry-run" in argv
     force = "--force" in argv
@@ -69,12 +70,13 @@ def main(
     digest, new_jobs = build(
         collected, cfg, entries, today,
         details=details if details is not None else DETAILS, kakao=kakao, sleep=sleep, ai=ai,
+        gather=gather if ai is not None else None,
     )
 
     counts = ", ".join(f"{mail.SITE_NAMES.get(s, s)} {n}건" for s, n in collected.counts.items())
     commute_n = sum(1 for j in new_jobs if j.commute_min is not None)
     print(f"{counts} 수집 · 새 공고 {digest.new_total}건 · 마감임박 {len(digest.closing)}건"
-          f" · 통근 계산 {commute_n}건")
+          f" · 통근 계산 {commute_n}건 · 적합도 하로 뺌 {digest.dropped_low}건")
     for site in digest.failed_sites:
         print(f"경고: {mail.SITE_NAMES.get(site, site)} 수집 실패", file=sys.stderr)
     for reason in collected.errors:
@@ -97,7 +99,10 @@ def main(
         reasons = f" ({a.failure_text()})" if a.failures else ""
         print(f"AI 요약 {a.done}건 / 대상 {a.targets}건 · 실패 {a.failed}{reasons} · 건너뜀 {a.skipped}"
               f" · 빠진 이미지 {a.dropped_images}"
-              f" · 적합도 상 {a.fit['상']} 중 {a.fit['중']} 하 {a.fit['하']}")
+              f" · 적합도 상 {a.fit['상']} 중 {a.fit['중']} 하 {a.fit['하']}"
+              f" · 이미지 글자 {a.image_texts} · 회사 정리 {a.companies}")
+        if getattr(ai, "fell_back", False):
+            print(f"경고: {cfg.ai_model} 가 붐벼서 {ai.model} 로 바꿔 요약함", file=sys.stderr)
         if a.stopped is not None:
             print(f"경고: AI 요약 중단 (HTTP {a.stopped})", file=sys.stderr)
         elif a.all_failed:
@@ -105,6 +110,11 @@ def main(
 
     subject = mail.subject(digest)
     html = mail.render_html(digest)
+    size_kb = len(html.encode("utf-8")) / 1024
+    print(f"메일 크기 {size_kb:.0f}KB")
+    if size_kb > mail.CLIP_KB:
+        # Gmail 은 본문이 약 102KB 를 넘으면 뒷부분을 '전체 메일 보기' 로 접는다
+        print(f"경고: 메일이 {mail.CLIP_KB}KB 를 넘어 Gmail 에서 뒷부분이 접힐 수 있음", file=sys.stderr)
     if dry_run:
         out = root / "output" / f"mail_{today.isoformat()}.html"
         out.parent.mkdir(parents=True, exist_ok=True)

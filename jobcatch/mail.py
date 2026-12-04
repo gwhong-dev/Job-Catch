@@ -12,7 +12,7 @@ from html import escape
 from typing import Mapping
 
 from .digest import ClosingItem, Digest
-from .models import Job
+from .models import Company, Job
 
 SITE_NAMES = {"saramin": "사람인", "jobkorea": "잡코리아"}
 WEEKDAYS = "월화수목금토일"
@@ -24,7 +24,8 @@ C_ACCENT = "#0b57d0"
 C_WARN_BG = "#fff4e5"
 C_WARN = "#8a4b00"
 C_URGENT = "#c5221f"
-C_FIT = {"상": "#1a7f37", "중": C_ACCENT, "하": C_WARN}  # 색만 다르게: '하' 도 숨기거나 흐리게 하지 않는다
+C_FIT = {"상": "#1a7f37", "중": C_ACCENT, "하": C_WARN}  # '하' 카드는 digest 에서 빠지지만 색은 남겨 둔다
+CLIP_KB = 100  # Gmail 은 본문이 약 102KB 를 넘으면 뒷부분을 접는다 (run.py 가 경고)
 
 
 class MailError(Exception):
@@ -60,9 +61,39 @@ def _badges(items: list[str], bg: str, color: str) -> str:
     )
 
 
+def _company_html(info: Company | None, homepage: str, repeated: bool) -> str:
+    """🏢 회사 표 (회사소개 · 사업 · 제품 · 인재상 + 홈페이지). 같은 회사가 앞에 나왔으면 한 줄만."""
+    if info is None and not homepage:
+        return ""
+    box = f'<div style="margin-top:8px;font-size:13px;color:{C_TEXT};line-height:1.5">'
+    if repeated:
+        return f'{box}<span style="color:{C_SUB}">🏢 회사 정보는 위 같은 회사 카드 참고</span></div>'
+    cell = f"padding:4px 6px;border-top:1px solid {C_LINE};vertical-align:top"
+    rows = [(k, escape(v)) for k, v in (info.rows() if info else [])]
+    if homepage:
+        rows.append(("홈페이지", f'<a href="{escape(homepage, quote=True)}" style="color:{C_ACCENT}">'
+                                f"{escape(homepage)}</a>"))
+    trs = "".join(f'<tr><td style="{cell};white-space:nowrap;color:{C_SUB};width:64px">{escape(k)}</td>'
+                  f'<td style="{cell}">{v}</td></tr>' for k, v in rows)
+    return (f'{box}<div style="font-weight:600">🏢 회사 정보</div>'
+            f'<table role="presentation" style="border-collapse:collapse;width:100%;font-size:13px;'
+            f'margin-top:2px">{trs}</table></div>')
+
+
+def _image_text_html(text: str) -> str:
+    """🖼 이미지로 된 공고의 글자 (줄바꿈 유지)."""
+    if not text:
+        return ""
+    body = "<br>".join(escape(line) for line in text.splitlines())
+    return (f'<div style="margin-top:8px;background:{C_TAG_BG};border-radius:8px;padding:8px 10px;'
+            f'font-size:12px;color:{C_TEXT};line-height:1.6">'
+            f'<div style="font-weight:600;margin-bottom:2px">🖼 이미지 공고 글자</div>{body}</div>')
+
+
 def _card(*, dday: str, urgent: bool, company: str, source: str, title: str, place: str,
           commute_min: int | None, summary: str, required: str, tags: list[str], flags: list[str],
-          url: str, fit: str = "", fit_reason: str = "") -> str:
+          url: str, fit: str = "", fit_reason: str = "", image_text: str = "",
+          company_info: Company | None = None, homepage: str = "", company_repeated: bool = False) -> str:
     color = C_URGENT if urgent else C_ACCENT
     where = [f"📍 {escape(place)}"] if place else []
     if commute_min is not None:
@@ -87,28 +118,45 @@ def _card(*, dday: str, urgent: bool, company: str, source: str, title: str, pla
         f'<div style="font-size:13px;color:{C_SUB};line-height:1.5">{" · ".join(where)}</div>'
         f"{summary_html}"
         f"{_badges(tags, C_TAG_BG, C_SUB)}{_badges(flags, C_WARN_BG, C_WARN)}"
+        f"{_company_html(company_info, homepage, company_repeated)}"
+        f"{_image_text_html(image_text)}"
         f'<div style="margin-top:8px"><a href="{escape(url, quote=True)}" '
         f'style="color:{C_ACCENT};font-size:14px;font-weight:600;text-decoration:none">공고 보기 →</a></div>'
         f"</div>"
     )
 
 
-def _job_card(j: Job, today: date) -> str:
+def _seen(seen: set[str] | None, company: str) -> bool:
+    """이 메일에서 같은 회사 카드가 이미 나왔는지. 처음이면 기록한다."""
+    if seen is None:
+        return False
+    name = " ".join(company.split())
+    if name in seen:
+        return True
+    seen.add(name)
+    return False
+
+
+def _job_card(j: Job, today: date, seen: set[str] | None = None) -> str:
     title = f"{j.title} ({j.career})" if j.career else j.title
     return _card(
         dday=_dday(j.deadline, today, j.deadline_text), urgent=False, company=j.company,
         source=j.source, title=title, place=j.address or j.location, commute_min=j.commute_min,
         summary=j.summary, required=j.required, tags=j.tags, flags=j.flags, url=j.url,
-        fit=j.fit, fit_reason=j.fit_reason,
+        fit=j.fit, fit_reason=j.fit_reason, image_text=j.image_text, company_info=j.company_info,
+        homepage=j.homepage,
+        company_repeated=bool(j.company_info or j.homepage) and _seen(seen, j.company),
     )
 
 
-def _closing_card(c: ClosingItem, today: date) -> str:
+def _closing_card(c: ClosingItem, today: date, seen: set[str] | None = None) -> str:
     return _card(
         dday=_dday(c.deadline, today, ""), urgent=True, company=c.company, source=c.source,
         title=f"{c.title} · {c.track}", place=c.address or c.location, commute_min=c.commute_min,
         summary=c.summary, required=c.required, tags=c.tags, flags=c.flags, url=c.url,
-        fit=c.fit, fit_reason=c.fit_reason,
+        fit=c.fit, fit_reason=c.fit_reason, image_text=c.image_text, company_info=c.company_info,
+        homepage=c.homepage,
+        company_repeated=bool(c.company_info or c.homepage) and _seen(seen, c.company),
     )
 
 
@@ -135,6 +183,8 @@ def _toc(d: Digest) -> str:
         groups = [(g, n) for g, n in _group_counts(jobs) if g]
         detail = f" ({' · '.join(f'{g} {n}' for g, n in groups)})" if groups else ""
         lines.append(f"{name} {total}건{detail}")
+    if d.dropped_low:
+        lines.append(f"적합도 하 {d.dropped_low}건은 뺐습니다")
     if not lines:
         return ""
     items = "".join(f"<div>• {escape(line)}</div>" for line in lines)
@@ -171,10 +221,11 @@ def render_html(d: Digest) -> str:
         parts.append(_warning("⚠ AI 요약 실패 — 오늘 카드는 모두 규칙 요약입니다."))
 
     parts.append(_toc(d))
+    seen: set[str] = set()  # 회사 표는 회사마다 처음 한 번만
 
     if d.closing:
         parts.append(_heading(f"마감 임박 ({len(d.closing)}건)"))
-        parts += [_closing_card(c, d.today) for c in d.closing]
+        parts += [_closing_card(c, d.today, seen) for c in d.closing]
 
     if d.new_total == 0:
         parts.append(f'<p style="font-size:15px;color:{C_SUB};margin:22px 0">새 공고가 없습니다.</p>')
@@ -190,7 +241,7 @@ def render_html(d: Digest) -> str:
                 if j.group and j.group != current:
                     parts.append(_subheading(f"▸ {j.group} ({counts[j.group]})"))
                 current = j.group
-                parts.append(_job_card(j, d.today))
+                parts.append(_job_card(j, d.today, seen))
             if extra:
                 parts.append(f'<p style="font-size:13px;color:{C_SUB}">외 {extra}건은 사이트에서 확인하세요.</p>')
 

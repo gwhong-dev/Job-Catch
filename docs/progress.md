@@ -8,7 +8,11 @@
 
 ## 해야 할 일
 
-- 없음
+- PR #13 머지 승인 (사용자)
+- Gemini 2차 프로젝트 · 키 만들기 (사용자) → Secret `GEMINI_API_KEY_2` 로 올리기 (`docs/decisions/2026-12-04-gemini-free-two-projects.md`)
+- ① AI 결과(이미지 글자 · 회사 정보 · 홈페이지)를 보낸 공고 기록에 저장, 마감임박 카드는 다시 분석 없이 재사용 (`history.py` Entry · record)
+- ② 메일 버튼 [지원함] · [빼기] → mailto → IMAP 으로 읽어 영구 제외 (공개 GitHub 이슈 금지)
+- ③ "이 회사 정보줘" → 홈페이지에서 인재상 · 회사소개 · 사업분야 · 사업제품 파싱 (2차 키 사용), 처리 상태(접수 답장 · Gmail 라벨 · 매일 메일 한 줄)
 
 ## 검토할 일
 
@@ -19,11 +23,18 @@
   `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
   (`Get-Content` 파이프는 한글이 깨져 11/24~ 메일이 멈췄음, 쓰지 말 것)
 - 사람인 검색 실패: 다시 하기(3번) 뒤에도 로그에 `실패 이유:` 가 남으면 그 응답 코드로 원인 판단
-- 적합도 '하' 공고 거르기 · 아래로 내리기: 며칠 메일 보고 결정
+- gemini-3.8-flash 가 자주 붐비는지: 로그에 `붐벼서 gemini-3.5-flash-lite 로 바꿔 요약함` 이 매일 뜨면 기본 모델을 되돌릴지 검토 (12-04 브랜치 시험: 1차 503 로 요약 0건, 2차 lite 로 17/18건 · 이미지 글자 7 · 회사 정리 13 · 66KB · 8분)
 - `max_detail_lookups` 60 vs 예시 150
 - PR #6 검증의 남은 작은 문제: temperature 0, 이미지 stream 없이 받기, data-src 지연 로딩 이미지, 기록 fit null→"None"
 
 ## 완료
+
+- 공고 분석 강화 PR (브랜치 `claude/job-posting-analysis-upgrade-00e383`)
+  - 적합도 '하' 공고는 메일에서 뺌 (사용자 "하로 묶음 된거 다 빼" → 하 등급 전부로 해석). 기록에는 남김, 목차에 뺀 건수
+  - 모델 `gemini-3.5-flash-lite` → `gemini-3.8-flash` (무료 등급, 요청 간격 6초)
+  - 🖼 이미지 공고 글자 옮겨 적기, 🏢 회사소개 · 사업 · 제품 · 인재상 표 (채용 사이트 기업정보 + 홈페이지 2장까지)
+  - AI 단계 한도 16분, 워크플로 제한 45분
+- 기록을 통합문서 대신 저장소 MD 파일로 (`docs/decisions/2026-12-04-md-records.md`)
 
 - PC 작업 스케줄러 예약 PR (브랜치 `feat/pc-trigger`)
   - GitHub 예약은 다섯 번 걸어도 다 같이 늦음 (12/2 는 08:08 까지 한 번도 안 돔). 내 PC 가 06:30 에 `gh workflow run daily.yml --ref main` 호출

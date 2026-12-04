@@ -118,7 +118,7 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(cfg.common.commute_soft_min, 75)
         self.assertEqual(cfg.common.max_detail_lookups, 150)
         self.assertEqual(cfg.tracks[0].include_any, [])
-        self.assertEqual(cfg.ai_model, "gemini-3.5-flash-lite")
+        self.assertEqual(cfg.ai_model, "gemini-3.8-flash")
         self.assertEqual(cfg.tracks[0].fit, "")
 
     def test_track_fit_and_ai_model(self):

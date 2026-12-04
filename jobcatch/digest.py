@@ -12,14 +12,14 @@ from .commute import Kakao, KakaoUnavailable, commute_status
 from .config import Config, Track
 from .filters import classify
 from .history import Entry
-from .models import Detail, Job
+from .models import Company, Detail, Job
 from .summary import analyze, group_of
 
 Fetcher = Callable[[str, list[str], int, float, date], list[Job]]
 DetailFetcher = Callable[[str, date], Detail]
 
 CLOSING_DAYS = 7
-DETAIL_TIME_LIMIT_SEC = 15 * 60  # 상세 조회 단계가 이보다 길면 남은 공고는 내일로 (워크플로 제한 30분)
+DETAIL_TIME_LIMIT_SEC = 15 * 60  # 상세 조회 단계가 이보다 길면 남은 공고는 내일로 (워크플로 제한 45분)
 
 
 def _closing_soon(job: Job, today: date) -> bool:
@@ -74,7 +74,7 @@ def collect(
                     sleep(cfg.delay_sec)
                 first = False
                 found = None
-                # 이미 끝내 실패한 사이트는 막힌 것으로 보고 다시 하지 않는다 (30분 제한 안에 메일까지 가도록)
+                # 이미 끝내 실패한 사이트는 막힌 것으로 보고 다시 하지 않는다 (45분 제한 안에 메일까지 가도록)
                 tries = 1 if site in failed else SEARCH_TRIES
                 for attempt in range(tries):
                     if attempt:
@@ -119,6 +119,9 @@ class ClosingItem:
     required: str = ""
     fit: str = ""
     fit_reason: str = ""
+    image_text: str = ""
+    company_info: Company | None = None
+    homepage: str = ""
 
 
 @dataclass
@@ -128,7 +131,8 @@ class Digest:
     overflow_by_track: dict[str, int]
     closing: list[ClosingItem]
     failed_sites: list[str]
-    new_total: int
+    new_total: int  # 메일에 실린 새 공고 수 (적합도 하로 뺀 공고 제외)
+    dropped_low: int = 0  # AI 적합도 '하' 라서 메일에서 뺀 공고 수 (보낸 기록에는 남김)
     commute_failed: bool = False
     commute_no_home: bool = False  # 카카오 키는 있는데 집 주소가 비어 통근 계산이 꺼짐
     excluded_after_lookup: list[Job] = field(default_factory=list)  # 다음 날 다시 조회하지 않게 기록
@@ -249,6 +253,7 @@ class _Commute:
         if detail.education and not job.education:
             job.education = detail.education
         job.address = detail.address
+        job.company_url = detail.company_url
         job.body, job.images = detail.body, list(detail.images)
         if detail.body:
             a = analyze(detail.body, common.extra_tags)
@@ -285,6 +290,7 @@ def build(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     ai=None,
+    gather=None,
 ) -> tuple[Digest, list[Job]]:
     """두 번째 값은 기록에 남길 새 공고 전부 (카드 상한으로 잘린 것 포함, 내일로 미룬 것 제외)."""
     tracks = {t.name: t for t in cfg.tracks}
@@ -348,15 +354,22 @@ def build(
     ai_stats = None
     if ai is not None:
         cards = closing_jobs + [j for t in cfg.tracks for j in new_by_track[t.name]]
-        ai_stats = enrich_jobs(cards, {t.name: t.fit for t in cfg.tracks}, ai)
+        ai_stats = enrich_jobs(cards, {t.name: t.fit for t in cfg.tracks}, ai, gather=gather)
+
+    # 적합도 '하' 는 메일에서 뺀다 (2026-12-03 사용자 요청). 보낸 기록에는 남겨서 내일 다시 오지 않게 한다
+    low = {j.key for j in kept if j.fit == "하"}
+    closing_jobs = [j for j in closing_jobs if j.key not in low]
+    for name in new_by_track:
+        new_by_track[name] = [j for j in new_by_track[name] if j.key not in low]
 
     closing: list[ClosingItem] = []
     for j in closing_jobs:
         closing.append(ClosingItem(j.title, j.company, j.url, j.source, j.track, j.deadline,
                                    list(j.flags), j.commute_min, j.location,
-                                   j.address, j.summary, list(j.tags), j.required, j.fit, j.fit_reason))
+                                   j.address, j.summary, list(j.tags), j.required, j.fit, j.fit_reason,
+                                   j.image_text, j.company_info, j.homepage))
     for key, e in entries.items():
-        if not e.excluded and e.deadline and today <= e.deadline <= soon:
+        if not e.excluded and e.fit != "하" and e.deadline and today <= e.deadline <= soon:
             # 다시 알림 카드는 AI 를 부르지 않고 보낸 기록의 값을 쓴다
             closing.append(ClosingItem(e.title, e.company, e.url, e.source, e.track, e.deadline,
                                        list(e.flags), commute.minutes_to(e.address), e.location,
@@ -369,7 +382,8 @@ def build(
         overflow_by_track=overflow,
         closing=closing,
         failed_sites=list(collected.failed_sites),
-        new_total=len(kept),
+        new_total=len(kept) - len(low),
+        dropped_low=len(low),
         commute_failed=commute.failed or (commute.route_tries >= 3 and commute.route_found == 0),
         commute_no_home=commute.no_home,
         excluded_after_lookup=excluded_after_lookup,
