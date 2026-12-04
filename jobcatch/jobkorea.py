@@ -144,10 +144,16 @@ def parse_detail(html: str, today: date) -> Detail:
     m = _META_DEADLINE_RE.search(meta.get("content", "") if meta else "")
     if m:
         deadline = parse_deadline(m.group(1), today)
+    co = soup.select_one('a[href*="/Recruit/Co_Read/"]')
+    company_url = ""
+    if co:
+        href = co["href"]
+        company_url = href if href.startswith("http") else BASE + href
     return Detail(
         address=_item_value(soup, "RecruitmentItem", "근무지주소"),
         deadline=deadline,
         education=_item_value(soup, "QualificationItem", "학력"),
+        company_url=company_url,
     )
 
 

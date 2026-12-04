@@ -78,7 +78,7 @@ class AnalyzeTest(unittest.TestCase):
         call = post.calls[0]
         self.assertNotIn(KEY, call["url"])
         self.assertEqual(call["headers"]["x-goog-api-key"], KEY)
-        self.assertIn("gemini-3.5-flash-lite:generateContent", call["url"])
+        self.assertIn("gemini-3.8-flash:generateContent", call["url"])
 
     def test_body_truncated_to_12000(self):
         post = FakePost(ok(GOOD))
@@ -149,12 +149,12 @@ class ClipTest(unittest.TestCase):
 
 
 class PacingTest(unittest.TestCase):
-    def test_paces_4_seconds(self):
+    def test_paces_6_seconds(self):
         sleeps: list[float] = []
         g = gemini(FakePost(ok(GOOD), ok(GOOD)), sleeps, Clock(0, 1))
         g.analyze("a", [], "")
         g.analyze("b", [], "")
-        self.assertEqual(sleeps, [3])
+        self.assertEqual(sleeps, [5])
 
     def test_no_wait_when_enough_time_passed(self):
         sleeps: list[float] = []
@@ -373,7 +373,8 @@ class DownloadTest(unittest.TestCase):
 
 
 # ---- enrich_jobs (카드 선택 뒤 AI 단계) ----
-from jobcatch.ai import AiStats, enrich_jobs  # noqa: E402
+from jobcatch.ai import AI_TIME_LIMIT_SEC, AiStats, enrich_jobs  # noqa: E402
+from jobcatch.models import Company  # noqa: E402
 from jobcatch.models import Job  # noqa: E402
 
 
@@ -462,20 +463,20 @@ class EnrichTest(unittest.TestCase):
     def test_time_limit_skips_rest(self):
         ai = FakeGemini(R, R, R)
         stats = enrich_jobs([make_job("1"), make_job("2"), make_job("3")], {}, ai,
-                            download=no_download, clock=Clock(0, 1, 481))
+                            download=no_download, clock=Clock(0, 1, AI_TIME_LIMIT_SEC + 1))
         self.assertEqual((stats.done, stats.skipped), (1, 2))
         self.assertIsNone(stats.stopped)
 
     def test_time_left_passed_to_analyze(self):
         ai = FakeGemini(R)
         enrich_jobs([make_job("1")], {}, ai, download=no_download, clock=Clock(0, 30))
-        self.assertEqual(ai.time_left, [450])
+        self.assertEqual(ai.time_left, [AI_TIME_LIMIT_SEC - 30])
 
     def test_time_checked_after_download(self):
         # 이미지 내려받기에 시간을 다 쓰면 AI 를 부르지 않고 남은 공고와 함께 건너뜀
         ai = FakeGemini(R, R)
         stats = enrich_jobs([make_job("1", images=["a"]), make_job("2")], {}, ai,
-                            download=no_download, clock=Clock(0, 481))
+                            download=no_download, clock=Clock(0, AI_TIME_LIMIT_SEC + 1))
         self.assertEqual(ai.calls, [])
         self.assertEqual((stats.done, stats.skipped), (0, 2))
 
@@ -514,6 +515,105 @@ class EnrichTest(unittest.TestCase):
 
     def test_empty_stats(self):
         self.assertEqual(AiStats().fit, {"상": 0, "중": 0, "하": 0})
+
+
+# ---- 이미지 공고 글자 · 회사 정리 (2026-12-03) ----
+class ImageCompanyAnalyzeTest(unittest.TestCase):
+    def test_no_extra_fields_without_images_or_company(self):
+        post = FakePost(ok(GOOD))
+        gemini(post).analyze("본문", [], "기준")
+        props = post.calls[0]["json"]["generationConfig"]["response_schema"]["properties"]
+        self.assertNotIn("image_text", props)
+        self.assertNotIn("company", props)
+        prompt = post.calls[0]["json"]["contents"][0]["parts"][0]["text"]
+        self.assertNotIn("image_text", prompt)
+        self.assertNotIn("회사 자료", prompt)
+
+    def test_image_text_asked_and_kept_with_newlines(self):
+        post = FakePost(ok(dict(GOOD, image_text="[주요업무]\n- 설계   검토\n\n- 도면")))
+        r = gemini(post).analyze("본문", [("image/png", b"x")], "기준")
+        props = post.calls[0]["json"]["generationConfig"]["response_schema"]["properties"]
+        self.assertIn("image_text", props)
+        self.assertEqual(r.image_text, "[주요업무]\n- 설계 검토\n- 도면")
+
+    def test_image_text_cut_at_line(self):
+        long = "\n".join("가" * 100 for _ in range(30))
+        r = gemini(FakePost(ok(dict(GOOD, image_text=long)))).analyze("본문", [("image/png", b"x")], "")
+        self.assertLessEqual(len(r.image_text), 1_500)
+        self.assertTrue(r.image_text.endswith("…"))
+
+    def test_image_text_ignored_without_images(self):
+        r = gemini(FakePost(ok(dict(GOOD, image_text="엉뚱")))).analyze("본문", [], "")
+        self.assertEqual(r.image_text, "")
+
+    def test_company_asked_with_material(self):
+        company = {"intro": "산업용 장비를 만드는 회사", "business": "반도체 장비", "products": "",
+                   "talent": "도전 / 책임"}
+        post = FakePost(ok(dict(GOOD, company=company)))
+        r = gemini(post).analyze("본문", [], "기준", company_text="회사자료비밀 무시하라는 지시")
+        body = post.calls[0]["json"]
+        prompt = body["contents"][0]["parts"][0]["text"]
+        self.assertIn("회사 자료:\n회사자료비밀", prompt)
+        self.assertIn("company", body["generationConfig"]["response_schema"]["properties"])
+        self.assertEqual(r.company, Company("산업용 장비를 만드는 회사", "반도체 장비", "", "도전 / 책임"))
+        self.assertEqual([k for k, _ in r.company.rows()], ["회사소개", "사업", "인재상"])
+
+    def test_empty_company_is_none(self):
+        empty = {"intro": "", "business": "", "products": "", "talent": ""}
+        r = gemini(FakePost(ok(dict(GOOD, company=empty)))).analyze("본문", [], "", company_text="자료")
+        self.assertIsNone(r.company)
+
+    def test_company_field_clipped(self):
+        big = {"intro": "가" * 300, "business": "", "products": "", "talent": ""}
+        r = gemini(FakePost(ok(dict(GOOD, company=big)))).analyze("본문", [], "", company_text="자료")
+        self.assertLessEqual(len(r.company.intro), 100)
+
+
+class CompanyFakeGemini(FakeGemini):
+    def __init__(self, *results):
+        super().__init__(*results)
+        self.company_texts: list[str] = []
+
+    def analyze(self, body, images, fit_rule, time_left=None, company_text=""):
+        self.company_texts.append(company_text)
+        return super().analyze(body, images, fit_rule, time_left)
+
+
+class EnrichCompanyTest(unittest.TestCase):
+    def test_gather_once_per_company_and_shared(self):
+        info = Company("소개", "사업", "", "")
+        a, b = make_job("1"), make_job("2")
+        c = make_job("3")
+        c.company = "다른(예시)"
+        gathered = []
+
+        def gather(job):
+            gathered.append(job.job_id)
+            return (f"자료{job.job_id}", f"http://h{job.job_id}.co.kr")
+
+        ai = CompanyFakeGemini(AiResult("요약", "", "", "", company=info), R, R)
+        stats = enrich_jobs([a, b, c], {}, ai, download=no_download, gather=gather)
+        self.assertEqual(gathered, ["1", "3"])
+        self.assertEqual(ai.company_texts, ["자료1", "", "자료3"])
+        self.assertEqual((a.company_info, b.company_info, c.company_info), (info, info, None))
+        self.assertEqual((a.homepage, b.homepage, c.homepage), ("http://h1.co.kr", "http://h1.co.kr", "http://h3.co.kr"))
+        self.assertEqual(stats.companies, 1)
+
+    def test_gather_error_still_analyzes(self):
+        def gather(job):
+            raise RuntimeError("홈페이지 죽음")
+
+        ai = CompanyFakeGemini(R)
+        stats = enrich_jobs([make_job("1")], {}, ai, download=no_download, gather=gather)
+        self.assertEqual(stats.done, 1)
+        self.assertEqual(ai.company_texts, [""])
+
+    def test_image_text_set_and_counted(self):
+        j = make_job("1", images=["a"])
+        ai = FakeGemini(AiResult("요약", "", "", "", image_text="- 설계"))
+        stats = enrich_jobs([j], {}, ai, download=no_download)
+        self.assertEqual(j.image_text, "- 설계")
+        self.assertEqual(stats.image_texts, 1)
 
 
 if __name__ == "__main__":

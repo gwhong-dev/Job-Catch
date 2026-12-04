@@ -19,11 +19,18 @@
   `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
   (`Get-Content` 파이프는 한글이 깨져 11/24~ 메일이 멈췄음, 쓰지 말 것)
 - 사람인 검색 실패: 다시 하기(3번) 뒤에도 로그에 `실패 이유:` 가 남으면 그 응답 코드로 원인 판단
-- 적합도 '하' 공고 거르기 · 아래로 내리기: 며칠 메일 보고 결정
+- 공고 분석 강화 PR 머지 뒤 첫 메일: 로그의 `메일 크기 NKB` (100KB 넘으면 Gmail 이 뒷부분 접음) · `회사 정리 N` · 실행 시간(45분 안) 확인
 - `max_detail_lookups` 60 vs 예시 150
 - PR #6 검증의 남은 작은 문제: temperature 0, 이미지 stream 없이 받기, data-src 지연 로딩 이미지, 기록 fit null→"None"
 
 ## 완료
+
+- 공고 분석 강화 PR (브랜치 `claude/job-posting-analysis-upgrade-00e383`)
+  - 적합도 '하' 공고는 메일에서 뺌 (사용자 "하로 묶음 된거 다 빼" → 하 등급 전부로 해석). 기록에는 남김, 목차에 뺀 건수
+  - 모델 `gemini-3.5-flash-lite` → `gemini-3.8-flash` (무료 등급, 요청 간격 6초)
+  - 🖼 이미지 공고 글자 옮겨 적기, 🏢 회사소개 · 사업 · 제품 · 인재상 표 (채용 사이트 기업정보 + 홈페이지 2장까지)
+  - AI 단계 한도 16분, 워크플로 제한 45분
+- 기록을 통합문서 대신 저장소 MD 파일로 (`docs/decisions/2026-12-04-md-records.md`)
 
 - PC 작업 스케줄러 예약 PR (브랜치 `feat/pc-trigger`)
   - GitHub 예약은 다섯 번 걸어도 다 같이 늦음 (12/2 는 08:08 까지 한 번도 안 돔). 내 PC 가 06:30 에 `gh workflow run daily.yml --ref main` 호출

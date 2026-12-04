@@ -195,7 +195,7 @@ class RunTest(unittest.TestCase):
             code = run.main(["--dry-run"], env, self.root, fetchers={"saramin": fake_saramin},
                             sender=Sender(), today=TODAY, sleep=lambda s: None,
                             details={"saramin": lambda job_id, today: Detail(address="a", body=body)},
-                            ai_factory=ai_factory)
+                            ai_factory=ai_factory, gather=lambda job: ("", ""))
         return code, out.getvalue(), err.getvalue()
 
     def test_ai_off_without_key(self):
@@ -222,7 +222,7 @@ class RunTest(unittest.TestCase):
         code, out, err = self.run_ai(factory, env)
         log = out + err
         self.assertEqual(code, 0)
-        self.assertEqual(made, [("키비밀문구", "gemini-3.5-flash-lite")])
+        self.assertEqual(made, [("키비밀문구", "gemini-3.8-flash")])
         self.assertIn("AI 요약 1건 / 대상 1건 · 실패 0 · 건너뜀 0 · 빠진 이미지 0 · 적합도 상 1 중 0 하 0", log)
         for secret in ("업무비밀문구", "필수비밀문구", "이유비밀문구", "키비밀문구", "기준비밀문구", "지그 설계"):
             self.assertNotIn(secret, log)

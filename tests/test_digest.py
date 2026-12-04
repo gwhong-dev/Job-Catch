@@ -109,7 +109,7 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(c.errors, ["사람인 응답 403 (page 1)"])
 
     def test_blocked_site_not_retried_again(self):
-        # 사이트가 통째로 막힌 날 검색어마다 90초씩 쉬면 30분 제한을 넘길 수 있다
+        # 사이트가 통째로 막힌 날 검색어마다 90초씩 쉬면 45분 제한을 넘길 수 있다
         calls = []
         cfg = config()
         cfg.tracks[0].keywords = ["a", "b", "c"]

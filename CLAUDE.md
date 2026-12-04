@@ -6,11 +6,12 @@
 - 검증 에이전트: 보통 변경(수집 · 분류 · 메일 내용)은 바뀐 줄만 + `sonnet`. 큰 위험(규칙 · 설정 파일, `.github/workflows`, 보낸 공고 기록 · 메일 발송, 데이터 삭제)은 전체 검증 + `opus`. 분기 세션 모델은 `start_session` 의 `model` 에 직접 적는다 (비우면 메인 모델을 따라감)
 - 이 프로젝트에서 안 쓰는 플러그인은 `.claude/settings.json` 의 `enabledPlugins` 에서 꺼 둔다
 
-## 통합문서 트리 등록
-- 통합문서: https://claude.ai/artifact/DDgZ1hcfoKXYLdQW461Mcf (탭: 해야할일 · 작업기록 > 날짜 · 자료 > 개발 문서 · 화면 시안)
-- 아티팩트(Docs · Design · HTML)를 만들면 작업 끝에 project-artifact-tree 스킬을 쓴다.
-- 할 일 상태 옮기기(요청 없이 자동): 개발 시작 때 해야할일 행 → '진행 중', 머지 + 실행 확인 때 '진행 중' 행 → '작업기록 > MM/DD (요일)'.
-- 저장소 쪽 진행 문서는 `docs/progress.md`(진행 중 · 해야 할 일 · 검토할 일 · 완료)다. 통합문서와 같은 내용으로 맞춘다.
-- 작업이 끝날 때마다 PROGRESS-LOG.md 에 한 줄(날짜 | 작업 | 문제 | 해결 | 결과 | 비고)을 남기고, 통합문서도 갱신한다. 통합문서를 못 열면 비고에 "트리 반영 필요"를 적는다 (다음 채팅이 시작할 때 옮김).
-- Claude Docs 를 열 수 없으면 PROGRESS-LOG.md 비고에 "트리 등록 필요: 제목 · 링크 · 탭"을 남기고 사용자에게 알린다.
-- 스킬 원본은 계정 스킬 project-artifact-tree. 이 저장소 파일은 사본이다.
+## 기록은 MD 파일로 (2026-12-04~, 근거: docs/decisions/2026-12-04-md-records.md)
+- 통합문서(claude.ai 아티팩트) · project-artifact-tree 스킬은 쓰지 않는다 (토큰 낭비). 저장소 MD 파일에만, 생길 때마다 바로 적는다
+- 분류:
+  - `docs/progress.md`: 진행 중 · 해야 할 일 · 검토할 일 · 완료 (지금 상태)
+  - `PROGRESS-LOG.md`: 작업이 끝날 때 한 줄 (날짜 | 작업 | 문제 | 해결 | 결과 | 비고)
+  - `docs/decisions/YYYY-MM-DD-주제.md`: 사용자 결정 · 작업 규칙과 그 이유
+  - `docs/superpowers/specs/` · `plans/`: 기능 설계 · 구현 계획
+- 할 일 상태 옮기기(요청 없이 자동): 개발 시작 때 해야 할 일 → 진행 중, 머지 + 실행 확인 때 → 완료 + PROGRESS-LOG 한 줄
+- 기록만 하는 PR 은 만들지 않는다. 하던 PR 에 같이 넣는다
