@@ -19,7 +19,7 @@
   `cmd /c "gh secret set JOBCATCH_CONFIG --repo gwhong-dev/Job-Catch < C:\dev\Job-Catch\config.toml"`
   (`Get-Content` 파이프는 한글이 깨져 11/24~ 메일이 멈췄음, 쓰지 말 것)
 - 사람인 검색 실패: 다시 하기(3번) 뒤에도 로그에 `실패 이유:` 가 남으면 그 응답 코드로 원인 판단
-- 공고 분석 강화 PR 머지 뒤 첫 메일: 로그의 `메일 크기 NKB` (100KB 넘으면 Gmail 이 뒷부분 접음) · `회사 정리 N` · 실행 시간(45분 안) 확인
+- gemini-3.8-flash 가 자주 붐비는지: 로그에 `붐벼서 gemini-3.5-flash-lite 로 바꿔 요약함` 이 매일 뜨면 기본 모델을 되돌릴지 검토 (12-04 브랜치 시험: 1차 503 로 요약 0건, 2차 lite 로 17/18건 · 이미지 글자 7 · 회사 정리 13 · 66KB · 8분)
 - `max_detail_lookups` 60 vs 예시 150
 - PR #6 검증의 남은 작은 문제: temperature 0, 이미지 stream 없이 받기, data-src 지연 로딩 이미지, 기록 fit null→"None"
 
