@@ -4,11 +4,10 @@
 
 ## 진행 중
 
-- AI 결과 기록 PR (브랜치 `feat/history-ai-cache`, PR #13 위에 쌓음): 머지 승인 대기
+- 없음
 
 ## 해야 할 일
 
-- PR #13 머지 승인 (사용자)
 - Gemini 2차 프로젝트 · 키 만들기 (사용자) → Secret `GEMINI_API_KEY_2` 로 올리기 (`docs/decisions/2026-12-04-gemini-free-two-projects.md`)
 - ② 메일 버튼 [지원함] · [빼기] → mailto → IMAP 으로 읽어 영구 제외 (공개 GitHub 이슈 금지)
 - ③ "이 회사 정보줘" → 홈페이지에서 인재상 · 회사소개 · 사업분야 · 사업제품 파싱 (2차 키 사용), 처리 상태(접수 답장 · Gmail 라벨 · 매일 메일 한 줄)
