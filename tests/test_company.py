@@ -28,10 +28,18 @@ HOME = """<html><body><h1>가나 정밀</h1><p>우리는 장비를 만듭니다<
 
 
 class Resp:
-    def __init__(self, text, status=200):
+    def __init__(self, text, status=200, ctype="text/html; charset=utf-8"):
         self.status_code = status
         self.content = text.encode("utf-8")
         self.encoding = "utf-8"
+        self.headers = {"Content-Type": ctype}
+
+    def iter_content(self, size):
+        for i in range(0, len(self.content), size):
+            yield self.content[i:i + size]
+
+    def close(self):
+        pass
 
 
 class FakeGet:
@@ -39,11 +47,12 @@ class FakeGet:
         self.pages = pages
         self.urls: list[str] = []
 
-    def __call__(self, url, headers=None, timeout=None, params=None):
+    def __call__(self, url, headers=None, timeout=None, params=None, stream=False):
         self.urls.append(url)
         if url not in self.pages:
             raise ConnectionError("없음")
-        return Resp(self.pages[url])
+        page = self.pages[url]
+        return page if isinstance(page, Resp) else Resp(page)
 
 
 def job(job_id="1", source="saramin", **kw) -> Job:
@@ -104,6 +113,16 @@ class GatherTest(unittest.TestCase):
     def test_everything_down_gives_empty(self):
         text, home = company.gather(job(), get=FakeGet({}), sleep=lambda s: None)
         self.assertEqual((text, home), ("", ""))
+
+    def test_pdf_subpage_skipped_and_big_page_capped(self):
+        get = FakeGet({
+            "http://www.gana-example.co.kr": HOME,
+            "http://www.gana-example.co.kr/about/ceo.html": Resp("%PDF", ctype="application/pdf"),
+            "http://www.gana-example.co.kr/talent": "<p>" + "가" * 2_000_000 + "</p>",
+        })
+        text = company.homepage_text("http://www.gana-example.co.kr", get, lambda s: None)
+        self.assertNotIn("%PDF", text)
+        self.assertIn("우리는 장비를 만듭니다", text)
 
     def test_jobkorea_without_company_url_fetches_nothing(self):
         get = FakeGet({})

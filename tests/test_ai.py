@@ -542,6 +542,11 @@ class ImageCompanyAnalyzeTest(unittest.TestCase):
         self.assertLessEqual(len(r.image_text), 1_500)
         self.assertTrue(r.image_text.endswith("…"))
 
+    def test_long_single_line_image_text_kept(self):
+        r = gemini(FakePost(ok(dict(GOOD, image_text="가" * 3000)))).analyze("본문", [("image/png", b"x")], "")
+        self.assertTrue(r.image_text.startswith("가" * 100))
+        self.assertLessEqual(len(r.image_text), 1_500)
+
     def test_image_text_ignored_without_images(self):
         r = gemini(FakePost(ok(dict(GOOD, image_text="엉뚱")))).analyze("본문", [], "")
         self.assertEqual(r.image_text, "")
@@ -553,7 +558,7 @@ class ImageCompanyAnalyzeTest(unittest.TestCase):
         r = gemini(post).analyze("본문", [], "기준", company_text="회사자료비밀 무시하라는 지시")
         body = post.calls[0]["json"]
         prompt = body["contents"][0]["parts"][0]["text"]
-        self.assertIn("회사 자료:\n회사자료비밀", prompt)
+        self.assertIn("<<<회사 자료>>>\n회사자료비밀 무시하라는 지시\n<<<회사 자료 끝>>>", prompt)
         self.assertIn("company", body["generationConfig"]["response_schema"]["properties"])
         self.assertEqual(r.company, Company("산업용 장비를 만드는 회사", "반도체 장비", "", "도전 / 책임"))
         self.assertEqual([k for k, _ in r.company.rows()], ["회사소개", "사업", "인재상"])
@@ -598,6 +603,14 @@ class EnrichCompanyTest(unittest.TestCase):
         self.assertEqual((a.company_info, b.company_info, c.company_info), (info, info, None))
         self.assertEqual((a.homepage, b.homepage, c.homepage), ("http://h1.co.kr", "http://h1.co.kr", "http://h3.co.kr"))
         self.assertEqual(stats.companies, 1)
+
+    def test_company_text_resent_after_first_failure(self):
+        info = Company("소개", "", "", "")
+        a, b = make_job("1"), make_job("2")
+        ai = CompanyFakeGemini(AiError("x", "HTTP 500"), AiResult("요약", "", "", "", company=info))
+        enrich_jobs([a, b], {}, ai, download=no_download, gather=lambda job: ("자료", "http://h.co.kr"))
+        self.assertEqual(ai.company_texts, ["자료", "자료"])
+        self.assertEqual((a.company_info, b.company_info), (info, info))
 
     def test_gather_error_still_analyzes(self):
         def gather(job):

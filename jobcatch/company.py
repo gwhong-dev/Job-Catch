@@ -125,17 +125,41 @@ def subpage_links(html: str, base: str) -> list[str]:
     return out
 
 
+def _read_capped(resp) -> bytes:
+    """본문을 MAX_HOME_BYTES 까지만 읽는다 (큰 파일을 끝까지 받지 않도록 stream 으로)."""
+    chunks, size = [], 0
+    for chunk in resp.iter_content(64 * 1024):
+        chunks.append(chunk)
+        size += len(chunk)
+        if size >= MAX_HOME_BYTES:
+            break
+    resp.close()
+    return b"".join(chunks)[:MAX_HOME_BYTES]
+
+
 def _fetch(get: Getter, url: str, timeout: float, **kw) -> str:
-    resp = get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout, **kw)
+    resp = get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout, stream=True, **kw)
     if resp.status_code != 200:
+        resp.close()
         raise RuntimeError(f"HTTP {resp.status_code}")
-    data = resp.content or b""
-    if len(data) > MAX_HOME_BYTES:
-        data = data[:MAX_HOME_BYTES]
-    # 국내 회사 홈페이지는 EUC-KR 도 많다: requests 가 짐작한 인코딩을 쓴다
+    ctype = (resp.headers.get("Content-Type") or "").lower()
+    if ctype and "html" not in ctype and not ctype.startswith("text/"):
+        resp.close()  # 회사소개서 PDF · 이미지 같은 것은 읽지 않는다
+        raise RuntimeError("HTML 아님")
+    data = _read_capped(resp)
+    # 국내 회사 홈페이지는 EUC-KR 도 많다: 헤더 인코딩이 없으면 자른 데이터로 짐작한다
     enc = resp.encoding if resp.encoding and resp.encoding.lower() != "iso-8859-1" else None
-    enc = enc or getattr(resp, "apparent_encoding", None) or "utf-8"
-    return data.decode(enc, errors="replace")
+    if not enc:
+        try:
+            from charset_normalizer import from_bytes
+            best = from_bytes(data[:200_000]).best()
+            enc = best.encoding if best else None
+        except Exception:
+            enc = None
+    try:
+        return data.decode(enc or "utf-8", errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
 
 
 def homepage_text(url: str, get: Getter = requests.get, sleep: Callable[[float], None] = time.sleep) -> str:
