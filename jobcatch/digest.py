@@ -373,7 +373,8 @@ def build(
             # 다시 알림 카드는 AI 를 부르지 않고 보낸 기록의 값을 쓴다
             closing.append(ClosingItem(e.title, e.company, e.url, e.source, e.track, e.deadline,
                                        list(e.flags), commute.minutes_to(e.address), e.location,
-                                       e.address, e.summary, list(e.tags), e.required, e.fit, e.fit_reason))
+                                       e.address, e.summary, list(e.tags), e.required, e.fit, e.fit_reason,
+                                       e.image_text, e.company_info, e.homepage))
     closing.sort(key=lambda c: (c.deadline, c.title))
 
     digest = Digest(
