@@ -1,7 +1,8 @@
 """이미 보낸 공고 기록 (data/seen.json).
 
 마감 임박 공고를 다시 알리려고 공고 정보(제목 · 회사 · 링크 · 마감일)와
-카드 내용(근무지 · 요약 · 필수조건 · 태그 · 확인 표시 · AI 적합도)도 함께 둔다.
+카드 내용(근무지 · 요약 · 필수조건 · 태그 · 확인 표시 · AI 적합도 · 이미지 공고 글자 ·
+회사 정보 · 홈페이지)도 함께 둔다. 다시 알릴 때 AI 를 다시 부르지 않고 이 값을 그대로 쓴다.
 AI 에 보낸 본문 글자 · 이미지 주소는 넣지 않는다.
 개인 정보나 통근 시간은 넣지 않는다 (통근은 다시 알릴 때 주소로 다시 계산).
 """
@@ -13,7 +14,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-from .models import Job
+from .models import Company, Job
 
 
 @dataclass
@@ -35,10 +36,20 @@ class Entry:
     flags: list[str] = field(default_factory=list)
     fit: str = ""  # AI 적합도 (상 · 중 · 하)
     fit_reason: str = ""
+    image_text: str = ""  # 이미지 공고에서 옮겨 적은 글자
+    company_info: Company | None = None
+    homepage: str = ""
 
 
 def _str_list(value) -> list[str]:
     return [str(v) for v in value] if isinstance(value, list) else []
+
+
+def _company(value) -> Company | None:
+    if not isinstance(value, dict):
+        return None
+    info = Company(**{k: str(value.get(k, "")) for k in ("intro", "business", "products", "talent")})
+    return info if info.rows() else None
 
 
 EXCLUDED_KEEP_DAYS = 30
@@ -66,6 +77,9 @@ def _from_json(d: dict) -> Entry:
         flags=_str_list(d.get("flags")),
         fit=str(d.get("fit", "")),
         fit_reason=str(d.get("fit_reason", "")),
+        image_text=str(d.get("image_text", "")),
+        company_info=_company(d.get("company_info")),
+        homepage=str(d.get("homepage", "")),
     )
 
 
@@ -105,6 +119,7 @@ def record(entries: dict[str, Entry], jobs: list[Job], today: date) -> None:
             track=j.track, deadline=j.deadline, first_sent=today,
             location=j.location, address=j.address, summary=j.summary, required=j.required,
             tags=list(j.tags), flags=list(j.flags), fit=j.fit, fit_reason=j.fit_reason,
+            image_text=j.image_text, company_info=j.company_info, homepage=j.homepage,
         )
 
 
