@@ -101,6 +101,8 @@ def main(
               f" · 빠진 이미지 {a.dropped_images}"
               f" · 적합도 상 {a.fit['상']} 중 {a.fit['중']} 하 {a.fit['하']}"
               f" · 이미지 글자 {a.image_texts} · 회사 정리 {a.companies}")
+        if getattr(ai, "fell_back", False):
+            print(f"경고: {cfg.ai_model} 가 붐벼서 {ai.model} 로 바꿔 요약함", file=sys.stderr)
         if a.stopped is not None:
             print(f"경고: AI 요약 중단 (HTTP {a.stopped})", file=sys.stderr)
         elif a.all_failed:

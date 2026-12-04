@@ -21,6 +21,9 @@ from .summary import MAX_DUTY, _join
 
 # 2026-12-03: flash-lite → flash 로 올림 (무료 등급, 이미지 글자 읽기 · 회사 정리 품질). 버전 고정 (-latest 별칭은 모르는 사이에 바뀜)
 DEFAULT_MODEL = "gemini-3.8-flash"
+# 2026-12-04: 첫 실행에서 3.8-flash 가 503(붐빔) 15번 · 429 로 요약 0건. 붐비면 그날 남은 공고는 예전 모델로
+FALLBACK_MODEL = "gemini-3.5-flash-lite"
+BUSY_REASONS = ("HTTP 500", "HTTP 502", "HTTP 503", "HTTP 504", "시간 초과", "연결 실패")
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 TIMEOUT_SEC = 120
 BODY_CHARS = 12_000
@@ -178,9 +181,12 @@ def _text(value) -> str:
 
 class Gemini:
     def __init__(self, key: str, model: str = DEFAULT_MODEL, post=requests.post,
-                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
+                 sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+                 fallback: str = FALLBACK_MODEL):
         self.key = key
         self.model = model
+        self.fallback = fallback if fallback != model else ""  # 붐비면 바꿔 탈 모델 (한 번 바꾸면 그날 끝까지)
+        self.fell_back = False
         self.post = post
         self.sleep = sleep
         self.clock = clock
@@ -236,6 +242,22 @@ class Gemini:
             },
         }
 
+        try:
+            resp = self._request(request, end)
+        except (AiStopped, AiError) as err:
+            busy = (err.status == 429) if isinstance(err, AiStopped) else err.reason in BUSY_REASONS
+            if not (busy and self.fallback):
+                raise
+            self.model, self.fallback, self.fell_back = self.fallback, "", True
+            resp = self._request(request, end)
+        try:
+            data = json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
+        except (ValueError, KeyError, IndexError, TypeError):
+            raise AiError("Gemini 응답 형식 오류", "응답 형식 오류") from None
+        return self._result(data, images, fit_rule, company_text)
+
+    def _request(self, request: dict, end: float | None):
+        """보내고 200 응답을 돌려준다. 429 는 한 번 기다려 다시 보낸다."""
         resp = self._send(request, end)
         if resp.status_code == 429:
             delay = _retry_delay(resp)
@@ -252,14 +274,12 @@ class Gemini:
             raise AiStopped(resp.status_code)
         if resp.status_code != 200:
             raise AiError(f"Gemini HTTP {resp.status_code}", f"HTTP {resp.status_code}")
-        try:
-            data = json.loads(resp.json()["candidates"][0]["content"]["parts"][0]["text"])
-        except (ValueError, KeyError, IndexError, TypeError):
-            raise AiError("Gemini 응답 형식 오류", "응답 형식 오류") from None
+        return resp
+
+    def _result(self, data, images, fit_rule: str, company_text: str) -> AiResult:
         if not isinstance(data, dict):
             raise AiError("Gemini 응답 형식 오류", "응답 형식 오류")
-
-        fit = _text(data.get("fit")) if fit_rule else ""
+        fit =_text(data.get("fit")) if fit_rule else ""
         if fit not in FITS:
             fit = ""
         return AiResult(

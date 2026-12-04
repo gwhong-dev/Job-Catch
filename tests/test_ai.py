@@ -59,9 +59,41 @@ class Clock:
         return self.last
 
 
-def gemini(post, sleeps=None, clock=None) -> Gemini:
+def gemini(post, sleeps=None, clock=None, fallback="") -> Gemini:
     sleeps = sleeps if sleeps is not None else []
-    return Gemini(KEY, post=post, sleep=sleeps.append, clock=clock or Clock(0))
+    return Gemini(KEY, post=post, sleep=sleeps.append, clock=clock or Clock(0), fallback=fallback)
+
+
+class FallbackTest(unittest.TestCase):
+    def test_busy_503_switches_model_for_rest_of_run(self):
+        post = FakePost(Resp(503, {}), ok(GOOD), ok(GOOD))
+        g = gemini(post, fallback="lite")
+        self.assertEqual(g.analyze("본문", [], "기준").fit, "상")
+        g.analyze("본문", [], "기준")
+        self.assertEqual([c["url"].split("/")[-1] for c in post.calls],
+                         [f"{g_default()}:generateContent", "lite:generateContent", "lite:generateContent"])
+        self.assertTrue(g.fell_back)
+
+    def test_quota_429_and_timeout_also_switch(self):
+        post = FakePost(rate_limited("3600s"), ok(GOOD))
+        self.assertEqual(gemini(post, fallback="lite").analyze("본문", [], "기준").fit, "상")
+        post = FakePost(requests.Timeout(), ok(GOOD))
+        self.assertEqual(gemini(post, fallback="lite").analyze("본문", [], "기준").fit, "상")
+
+    def test_fallback_failing_too_raises(self):
+        with self.assertRaises(AiError):
+            gemini(FakePost(Resp(503, {}), Resp(503, {})), fallback="lite").analyze("본문", [], "")
+
+    def test_bad_key_does_not_switch(self):
+        post = FakePost(Resp(403, {}))
+        with self.assertRaises(AiStopped):
+            gemini(post, fallback="lite").analyze("본문", [], "")
+        self.assertEqual(len(post.calls), 1)
+
+
+def g_default() -> str:
+    from jobcatch.ai import DEFAULT_MODEL
+    return DEFAULT_MODEL
 
 
 GOOD = {"duty": "설계 / 도면", "required": "CAD", "fit": "상", "reason": "직접 설계"}
