@@ -526,11 +526,37 @@ class EnrichTest(unittest.TestCase):
 
     def test_failures_counted_by_reason(self):
         ai = FakeGemini(AiError("a", "HTTP 500"), AiError("b", "시간 초과"), AiError("c", "HTTP 500"),
-                        KeyError("x"), R)
+                        KeyError("x"), R, *[AiError("d", "HTTP 503")] * 3)
         stats = enrich_jobs([make_job(str(i)) for i in range(5)], {}, ai, download=no_download)
         self.assertEqual(stats.failed, 4)
         self.assertEqual(stats.failures, {"HTTP 500": 2, "시간 초과": 1, "기타": 1})
         self.assertEqual(stats.failure_text(), "HTTP 500: 2 · 시간 초과: 1 · 기타: 1")
+
+    def test_busy_failure_retried_at_end(self):
+        ai = FakeGemini(AiError("a", "HTTP 503"), R, R)
+        a, b = make_job("1", images=["x"]), make_job("2")
+        stats = enrich_jobs([a, b], {}, ai, download=lambda urls: ([], len(urls)))
+        self.assertEqual((a.fit, b.fit), ("상", "상"))
+        self.assertEqual((stats.done, stats.failed, stats.failures, stats.skipped), (2, 0, {}, 0))
+        self.assertEqual(stats.dropped_images, 1)
+        self.assertIn("공고1(예시)", ai.calls[2][0])
+
+    def test_format_error_not_retried(self):
+        ai = FakeGemini(AiError("a", "응답 형식 오류"))
+        stats = enrich_jobs([make_job("1")], {}, ai, download=no_download)
+        self.assertEqual((len(ai.calls), stats.failed), (1, 1))
+
+    def test_all_failed_still_warned_when_retry_out_of_time(self):
+        now = [0.0]
+
+        class Slow(FakeGemini):
+            def analyze(self, *a, **kw):
+                now[0] += 10_000
+                return super().analyze(*a, **kw)
+
+        stats = enrich_jobs([make_job("1")], {}, Slow(AiError("a", "시간 초과")), download=no_download,
+                            clock=lambda: now[0])
+        self.assertEqual((stats.failed, stats.skipped, stats.all_failed), (1, 0, True))
 
     def test_failure_text_sorted_by_count(self):
         stats = AiStats(failed=5, failures={"시간 초과": 1, "HTTP 500": 4})
@@ -639,9 +665,9 @@ class EnrichCompanyTest(unittest.TestCase):
     def test_company_text_resent_after_first_failure(self):
         info = Company("소개", "", "", "")
         a, b = make_job("1"), make_job("2")
-        ai = CompanyFakeGemini(AiError("x", "HTTP 500"), AiResult("요약", "", "", "", company=info))
+        ai = CompanyFakeGemini(AiError("x", "HTTP 500"), AiResult("요약", "", "", "", company=info), R)
         enrich_jobs([a, b], {}, ai, download=no_download, gather=lambda job: ("자료", "http://h.co.kr"))
-        self.assertEqual(ai.company_texts, ["자료", "자료"])
+        self.assertEqual(ai.company_texts, ["자료", "자료", ""])  # 마지막은 첫 공고 재시도
         self.assertEqual((a.company_info, b.company_info), (info, info))
 
     def test_gather_error_still_analyzes(self):

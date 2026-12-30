@@ -166,17 +166,18 @@ class DropLowTest(unittest.TestCase):
         self.assertEqual(sorted(j.job_id for j in kept), ["1", "2", "3"])  # 내일 다시 오지 않게
 
     def test_low_reminder_skipped(self):
-        entries = {"saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY,
+        OLD = TODAY - timedelta(days=5)
+        entries = {"saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), OLD,
                                       fit="하"),
-                   "saramin:8": Entry("옛 공고2", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY,
-                                      fit="중")}
+                   "saramin:8": Entry("옛 공고2", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), OLD,
+                                      fit="상")}
         d, _ = self.build([], {}, entries)
-        self.assertEqual([c.title for c in d.closing], ["옛 공고2"])
+        self.assertEqual([c.title for c in d.reminders], ["옛 공고2"])
 
 
 # ---- 메일 ----
 def digest(jobs, closing=None) -> Digest:
-    return Digest(today=TODAY, new_by_track={"설계": jobs}, overflow_by_track={}, closing=closing or [],
+    return Digest(today=TODAY, new_by_track={"설계": jobs}, closing=closing or [],
                   failed_sites=[], new_total=len(jobs), dropped_low=2)
 
 

@@ -69,9 +69,18 @@ def location_status(location: str, allow: list[str]) -> Status:
     return "check" if any(_one_location(p, allow) != "exclude" for p in parts) else "exclude"
 
 
+# 채용이 아니라 수강생을 모으는 광고. "교육생 관리 시스템 개발" 같은 진짜 공고는 걸리지 않게 좁게 잡는다
+_TRAINING_RE = re.compile(r"(?<![가-힣])국비|전액\s*국비|국비\s*(?:지원|교육|과정|무료)|부트\s*캠프|취업\s*교육|(?:교육생|훈련생|수강생)\s*(?:을\s*)?모집", re.IGNORECASE)
+
+
 def _text_rules_pass(job: Job, common: Common, track: Track) -> bool:
     text = f"{job.title} {job.company} {' '.join(job.sectors)}"
     if any(w and w in text for w in common.exclude_words):
+        return False
+    if common.exclude_training and _TRAINING_RE.search(job.title):
+        return False
+    title = job.title.lower()
+    if any(w and w.lower() in title for w in track.exclude_title):
         return False
     if any(c and c in job.company for c in common.exclude_companies):
         return False
