@@ -360,21 +360,24 @@ def enrich_jobs(jobs: list[Job], fit_rules: dict[str, str], ai, download=downloa
     targets = [j for j in jobs if j.body.strip() or j.images]
     stats = AiStats(targets=len(targets))
     started: float | None = None
-    for i, job in enumerate(targets):
+    queue = list(targets)  # 모델이 붐벼 실패한 공고는 맨 뒤에 한 번 더 넣는다 (적합도 없이 실리지 않게)
+    retried: list[str] = []  # 다시 부를 공고의 첫 실패 이유 (queue 뒤쪽과 같은 순서). 성공하면 실패 건수에서 뺀다
+    for i, job in enumerate(queue):
         now = clock()
         if started is None:
             started = now
         elif now - started >= AI_TIME_LIMIT_SEC:
-            stats.skipped += len(targets) - i
+            stats.skipped += max(0, len(targets) - i)
             break
         try:
             images, dropped = download(job.images) if job.images else ([], 0)
         except Exception:  # 내려받기가 깨져도 본문 글자로는 부른다
             images, dropped = [], len(job.images)
-        stats.dropped_images += dropped
+        if i < len(targets):
+            stats.dropped_images += dropped
         time_left = AI_TIME_LIMIT_SEC - (clock() - started)
         if time_left <= 0:
-            stats.skipped += len(targets) - i
+            stats.skipped += max(0, len(targets) - i)
             break
         name = " ".join(job.company.split())
         if gather is not None and name and name not in companies:
@@ -385,7 +388,7 @@ def enrich_jobs(jobs: list[Job], fit_rules: dict[str, str], ai, download=downloa
             companies[name] = [None, homepage, gathered]
             time_left = AI_TIME_LIMIT_SEC - (clock() - started)
             if time_left <= 0:
-                stats.skipped += len(targets) - i
+                stats.skipped += max(0, len(targets) - i)
                 break
         # 정리를 아직 못 받은 회사면 (앞 공고가 AI 에 실패했어도) 이번 공고에 자료를 보낸다
         entry = companies.get(name)
@@ -397,13 +400,24 @@ def enrich_jobs(jobs: list[Job], fit_rules: dict[str, str], ai, download=downloa
             r = ai.analyze(text, images, fit_rules.get(job.track, ""), time_left=time_left, **extra)
         except AiStopped as stop:
             stats.stopped = stop.status
-            stats.skipped += len(targets) - i
+            stats.skipped += max(0, len(targets) - i)
             break
         except Exception as err:  # AiError 와 예상 못 한 오류 모두: 이 공고만 규칙 요약 (AI 때문에 메일이 안 나가면 안 됨)
-            stats.failed += 1
             reason = err.reason if isinstance(err, AiError) else "기타"
+            if i >= len(targets):
+                continue  # 첫 실패로 이미 셌다
+            if reason in BUSY_REASONS:
+                queue.append(job)
+                retried.append(reason)
+            stats.failed += 1
             stats.failures[reason] = stats.failures.get(reason, 0) + 1
             continue
+        if i >= len(targets):
+            first = retried[i - len(targets)]
+            stats.failed -= 1
+            stats.failures[first] -= 1
+            if not stats.failures[first]:
+                del stats.failures[first]
         if r.duty:
             job.summary = r.duty
         if r.required:

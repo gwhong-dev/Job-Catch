@@ -31,6 +31,7 @@ class Common:
     exclude_words: list[str] = field(default_factory=list)
     exclude_companies: list[str] = field(default_factory=list)
     exclude_employment: list[str] = field(default_factory=list)
+    exclude_training: bool = True  # 국비교육 · 부트캠프 수강생 모집 광고 제외
     home_address: str = ""
     commute_limit_min: int = 60
     commute_soft_min: int = 75
@@ -45,6 +46,7 @@ class Track:
     keywords: list[str]
     career: list[str]
     include_any: list[str] = field(default_factory=list)
+    exclude_title: list[str] = field(default_factory=list)  # 이 갈래에서만, 제목에 있으면 제외
     groups: dict[str, list[str]] = field(default_factory=dict)  # 세부 묶음: 이름 → 제목에서 찾을 단어
     fit: str = ""  # AI 적합도 기준 한 단락 (비우면 적합도를 묻지 않음)
 
@@ -112,6 +114,9 @@ def load_config(env: Mapping[str, str], path: Path) -> Config:
     education = c.get("education", "")
     if education and education not in EDU_ORDER:
         raise ConfigError(f"common.education 은 {' / '.join(EDU_ORDER)} 중에서 고르거나 비웁니다")
+    exclude_training = c.get("exclude_training", True)
+    if not isinstance(exclude_training, bool):
+        raise ConfigError("common.exclude_training 은 true / false 로 적습니다")
     try:
         common = Common(
             education=str(education),
@@ -120,6 +125,7 @@ def load_config(env: Mapping[str, str], path: Path) -> Config:
             exclude_words=_str_list(c.get("exclude_words", []), "common.exclude_words"),
             exclude_companies=_str_list(c.get("exclude_companies", []), "common.exclude_companies"),
             exclude_employment=_str_list(c.get("exclude_employment", []), "common.exclude_employment"),
+            exclude_training=exclude_training,
             home_address=str(c.get("home_address", "")),
             commute_limit_min=int(c.get("commute_limit_min", 60)),
             commute_soft_min=int(c.get("commute_soft_min", 75)),
@@ -155,6 +161,7 @@ def load_config(env: Mapping[str, str], path: Path) -> Config:
                 keywords=keywords,
                 career=career,
                 include_any=_str_list(t.get("include_any", []), f"{where} include_any"),
+                exclude_title=_str_list(t.get("exclude_title", []), f"{where} exclude_title"),
                 groups=_groups(t.get("groups", {}), f"{where} groups"),
                 fit=fit.strip(),
             )

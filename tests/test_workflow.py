@@ -30,10 +30,26 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("key: sent-${{ github.run_id }}", text)
         self.assertIn("restore-keys: sent-", text)
 
+    def test_pending_cached(self):
+        # 날마다 모은 공고를 월요일까지 들고 간다
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(text.count("path: data/pending.json"), 2)
+        self.assertIn("restore-keys: pending-", text)
+
+    def test_records_restored_before_install(self):
+        # 설치가 실패해도 실패 알림이 이번 주 메일이 나갔는지 알아야 한다
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertEqual(text.count("actions/cache/restore@"), 4)
+        self.assertLess(text.rindex("actions/cache/restore@"), text.index("actions/setup-python@"))
+
+    def test_monday_18_kst(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn('- cron: "0 9 * * 1"', text)  # UTC 09:00 = KST 18:00
+
     def test_saves_only_on_success(self):
         # 발송이 실패하면 기록 · 날짜를 저장하지 않아야 다음 실행이 다시 보낸다
         text = WORKFLOW.read_text(encoding="utf-8")
-        for name in ("보낸 기록 저장", "발송 날짜 저장"):
+        for name in ("보낸 기록 저장", "쌓인 공고 저장", "발송 날짜 저장"):
             step = text.split(f"- name: {name}", 1)[1].split("- name:", 1)[0]
             self.assertIn("if: success()", step)
             self.assertIn("actions/cache/save@", step)

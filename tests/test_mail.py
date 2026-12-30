@@ -21,7 +21,7 @@ def job(job_id: str, **kw) -> Job:
 
 
 def digest(**kw) -> Digest:
-    base = dict(today=TODAY, new_by_track={"설계": [], "개발": []}, overflow_by_track={},
+    base = dict(today=TODAY, new_by_track={"설계": [], "개발": []},
                 closing=[], failed_sites=[], new_total=0)
     base.update(kw)
     return Digest(**base)
@@ -36,10 +36,12 @@ class SubjectTest(unittest.TestCase):
         self.assertEqual(subject(digest(new_total=12, closing=closing(3))),
                          "[Job-Catch] 11/23(월) 새 공고 12건 · 마감임박 3건")
         self.assertEqual(subject(digest()), "[Job-Catch] 11/23(월) 새 공고 없음")
+        self.assertEqual(subject(digest(reminders=closing(2))), "[Job-Catch] 11/23(월) 새 공고 없음 · 다시 알림 2건")
+        self.assertEqual(subject(with_job(job("1", fit="상"))), "[Job-Catch] 11/23(월) 새 공고 1건 · 적합도 상 1건")
 
 
 STOP_WARN = "⚠ AI 요약 중단 — 일부 카드는 규칙 요약입니다."
-FAIL_WARN = "⚠ AI 요약 실패 — 오늘 카드는 모두 규칙 요약입니다."
+FAIL_WARN = "⚠ AI 요약 실패 — 오늘 찾은 공고는 규칙 요약입니다."
 
 
 def with_job(j: Job, **kw) -> Digest:
@@ -95,6 +97,37 @@ class FitTest(unittest.TestCase):
         self.assertNotIn(FAIL_WARN, h)  # 중단 경고 하나로 충분
 
 
+class ImportanceTest(unittest.TestCase):
+    def test_reminders_last_and_one_line(self):
+        c = ClosingItem("옛 <공고>", "회사", "u", "saramin", "설계", TODAY + timedelta(days=1), commute_min=40,
+                        summary="긴 요약", image_text="긴 글자", fit="상")
+        h = render_html(with_job(job("1"), reminders=[c], reminders_more=2))
+        self.assertLess(h.index("공고1(예시)"), h.index("옛 &lt;공고&gt;"))
+        self.assertIn("D-1", h)
+        self.assertIn("🎯 상 · 🚇 약 40분", h)
+        self.assertIn("외 2건", h)
+        self.assertNotIn("긴 요약", h)
+        self.assertNotIn("긴 글자", h)
+
+    def test_fit_subheadings(self):
+        jobs = [job("1", fit="상", group="기타"), job("2", fit="중"), job("3", fit="")]
+        h = render_html(digest(new_by_track={"설계": jobs}, new_total=3))
+        order = [h.index(x) for x in ("▸ 적합도 상 (1)", "▸ 적합도 중 (1)", "▸ 적합도 미판정")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("▸ 기타", h)
+
+    def test_big_mail_keeps_details_only_for_top_fit(self):
+        def jobs(n):
+            return [job(str(i), fit="상" if i == 0 else "중", image_text=f"글자{i} " + "가" * 1000) for i in range(n)]
+
+        small = render_html(digest(new_by_track={"설계": jobs(3)}, new_total=3))
+        self.assertIn("글자2 ", small)
+        big = render_html(digest(new_by_track={"설계": jobs(40)}, new_total=40))
+        self.assertIn("글자0 ", big)
+        self.assertNotIn("글자2 ", big)
+        self.assertLess(len(big.encode()), 100 * 1024)
+
+
 class HtmlTest(unittest.TestCase):
     def test_required_line(self):
         html = render_html(digest(new_by_track={"설계": [job("1", required="Creo <3년> & 영어")]}, new_total=1))
@@ -133,14 +166,37 @@ class HtmlTest(unittest.TestCase):
         self.assertNotIn("통근 계산 꺼짐", render_html(digest()))
 
     def test_overflow_and_flags(self):
-        d = digest(new_by_track={"설계": [job("1", flags=["학력 확인"], commute_min=52)], "개발": []},
-                   overflow_by_track={"설계": 3}, new_total=4)
+        d = digest(new_by_track={"설계": [job("1", flags=["학력 확인"], commute_min=52),
+                                         job("2", fit="상", summary="상 요약"), job("3", summary="한 줄 요약")], "개발": []},
+                   max_cards=1, new_total=3)
         h = render_html(d)
-        self.assertIn("외 3건", h)
+        self.assertIn("상 요약", h)  # 적합도 상은 카드 수를 넘어도 카드
+        self.assertIn("공고3(예시)", h)  # 넘친 공고는 한 줄
+        self.assertNotIn("한 줄 요약", h)
         self.assertIn("학력 확인", h)
         self.assertIn("🚇 약 52분", h)
-        self.assertIn("■ 설계 (4건)", h)
+        self.assertIn("■ 설계 (3건)", h)
         self.assertIn('href="https://example.com/1"', h)
+
+    def test_many_top_fit_jobs_still_fit(self):
+        jobs = [job(str(i), fit="상", summary="장비 설계 " * 20, image_text="글자 " * 300) for i in range(120)]
+        h = render_html(digest(new_by_track={"설계": jobs, "개발": []}, new_total=120, max_cards=200))
+        self.assertLessEqual(len(h.encode("utf-8")), 100 * 1024)
+        for i in range(120):
+            self.assertIn(f"공고{i}(예시)", h)
+
+    def test_weekday_failures_warned(self):
+        h = render_html(digest(failed_days={"saramin": 1, "ai": 3, "commute": 2, "detail": 1}))
+        for text in ("사람인 수집 실패 1일", "AI 요약 실패 3일", "통근 시간 계산 실패 2일", "상세 페이지 읽기 실패 1일"):
+            self.assertIn(text, h)
+
+    def test_big_week_fits_without_dropping_jobs(self):
+        jobs = [job(str(i), fit="상" if i % 5 == 0 else "중", summary="장비 설계 " * 20, image_text="글자 " * 300)
+                for i in range(120)]
+        h = render_html(digest(new_by_track={"설계": jobs, "개발": []}, new_total=120, max_cards=200))
+        self.assertLessEqual(len(h.encode("utf-8")), 100 * 1024)
+        for i in range(120):
+            self.assertIn(f"공고{i}(예시)", h)
 
     def test_card_shows_address_summary_tags(self):
         j = job("1", address="서울 중구 세종대로 110", summary="컨베이어 설계 / BOM 작성", tags=["Creo", "반도체"])

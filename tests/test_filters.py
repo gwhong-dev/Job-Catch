@@ -22,6 +22,25 @@ BOTH = Track(name="설계", sites=["saramin"], keywords=["기구설계"], career
 NEW = Track(name="개발", sites=["jobkorea"], keywords=["백엔드"], career=["신입"])
 
 
+class AdTest(unittest.TestCase):
+    def test_training_ads_excluded(self):
+        for title in ("[국비지원IT-AI분야취업] 웹개발", "AI, 풀스택개발 무료취업교육생모집", "채용연계 AI부트캠프",
+                      "백엔드 훈련생을 모집합니다"):
+            self.assertEqual(classify(job(title=title), COMMON, BOTH)[0], "exclude", title)
+        for title in ("교육생 관리 시스템 백엔드 개발", "교육 플랫폼 개발자"):
+            self.assertEqual(classify(job(title=title), COMMON, BOTH)[0], "pass", title)
+        self.assertEqual(classify(job(title="[한국비전] 기구설계 신입"), COMMON, BOTH)[0], "pass")  # 단어 중간의 '국비'
+        self.assertEqual(classify(job(title="전액국비 자바 과정"), COMMON, BOTH)[0], "exclude")
+        off = Common(education="초대졸", exclude_training=False)
+        self.assertEqual(classify(job(title="국비지원 과정"), off, BOTH)[0], "pass")
+
+    def test_exclude_title_per_track(self):
+        t = Track(name="설계", sites=["saramin"], keywords=["k"], career=["신입"], exclude_title=["op", "마케터"])
+        self.assertEqual(classify(job(title="생산 OP 모집"), COMMON, t)[0], "exclude")
+        self.assertEqual(classify(job(title="생산 OP 모집"), COMMON, BOTH)[0], "pass")
+        self.assertEqual(classify(job(sectors=["마케터"]), COMMON, t)[0], "pass")  # 제목만 본다
+
+
 class EducationTest(unittest.TestCase):
     def test_required_education(self):
         self.assertEqual(required_education("대졸(2,3년)↑"), "초대졸")

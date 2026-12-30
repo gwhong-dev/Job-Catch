@@ -158,13 +158,45 @@ class BuildTest(unittest.TestCase):
         self.assertEqual([j.job_id for j in d.new_by_track["설계"]], ["2"])
         self.assertEqual(list(d.new_by_track), ["설계", "개발"])
 
-    def test_closing_includes_old_entry(self):
-        entries = {
-            "saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY),
-            "saramin:8": Entry("먼 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=8), TODAY),
-        }
+    def test_reminders_only_near_deadline_and_worth_it(self):
+        def e(title, left, age=5, **kw):
+            return Entry(title, "c", "u", "saramin", "설계", TODAY + timedelta(days=left),
+                         TODAY - timedelta(days=age), **kw)
+
+        entries = {str(i): x for i, x in enumerate([
+            e("상 D-3", 3, fit="상"), e("상 D-1", 1, fit="상"), e("미판정 D-1", 1),
+            e("상 D-2", 2, fit="상"), e("상 D-7", 7, fit="상"), e("상 D-day", 0, fit="상"),
+            e("중 D-3", 3, fit="중"), e("하 D-3", 3, fit="하"), e("어제 보냄", 3, age=1, fit="상"),
+        ])}
         d, _ = build(collected(), config(), entries, TODAY)
-        self.assertEqual([c.title for c in d.closing], ["옛 공고"])
+        self.assertEqual([c.title for c in d.reminders], ["상 D-1", "상 D-2", "상 D-3", "상 D-7", "미판정 D-1"])
+        self.assertEqual(d.closing, [])
+
+    def test_reminders_capped(self):
+        entries = {str(i): Entry(f"t{i}", "c", "u", "saramin", "설계", TODAY + timedelta(days=1),
+                                 TODAY - timedelta(days=9)) for i in range(13)}
+        d, _ = build(collected(), config(), entries, TODAY)
+        self.assertEqual((len(d.reminders), d.reminders_more), (10, 3))
+
+    def test_duplicate_posting_dropped(self):
+        a = job("1", title="[신입] AI 품질 평가")
+        b = job("2", title="AI 품질평가")
+        c = job("3", title="품질 평가 AI (신입)")
+        other_place = job("4", title="[신입] AI 품질 평가", location="서울 금천구")
+        d, new = build(collected(a, b, c, other_place), config(), {}, TODAY)
+        self.assertEqual([j.job_id for j in new], ["1", "2", "4"])
+        self.assertEqual(d.duplicates, 1)
+
+    def test_duplicate_of_sent_posting(self):
+        def entry(**kw):
+            return {"saramin:9": Entry("설계 공고1(예시)", "가나(예시)", "u", "saramin", "설계", kw.pop("deadline", None),
+                                       TODAY - timedelta(days=9), location="경기 성남시 분당구", **kw)}
+
+        self.assertEqual(build(collected(job("1")), config(), entry(), TODAY)[1], [])
+        # 마감 뒤 다시 올라온 공고, 제외 기록과만 같은 공고는 새 공고
+        past = entry(deadline=TODAY - timedelta(days=1))
+        self.assertEqual(len(build(collected(job("1")), config(), past, TODAY)[1]), 1)
+        self.assertEqual(len(build(collected(job("1")), config(), entry(excluded=True), TODAY)[1]), 1)
 
     def test_closing_not_duplicated(self):
         d, new = build(collected(job("1", deadline=TODAY + timedelta(days=2))), config(), {}, TODAY)
@@ -177,9 +209,27 @@ class BuildTest(unittest.TestCase):
         cfg = config()
         cfg.max_cards_per_track = 2
         d, new = build(collected(*[job(str(i)) for i in range(5)]), cfg, {}, TODAY)
-        self.assertEqual(len(d.new_by_track["설계"]), 2)
-        self.assertEqual(d.overflow_by_track["설계"], 3)
+        self.assertEqual((len(d.new_by_track["설계"]), d.max_cards), (5, 2))  # 넘친 3건은 메일에서 한 줄
         self.assertEqual(len(new), 5)
+
+    def test_held_merged_with_new(self):
+        held = [job("1", track="설계", fit="상"), job("2", track="설계", fit="하"),
+                job("3", track="설계", deadline=TODAY - timedelta(days=1)), job("4", track="없어진 갈래")]
+        again, repost, fresh = job("1"), job("9", title="설계 공고1(예시)"), job("5")
+        d, waiting = build(collected(again, repost, fresh), config(), {}, TODAY, held=held)
+        self.assertEqual([j.job_id for j in d.new_by_track["설계"]], ["1", "5"])
+        self.assertEqual((d.duplicates, d.dropped_low, d.missed, d.fresh_total), (1, 1, 1, 1))
+        self.assertEqual([j.job_id for j in waiting], ["1", "2", "5"])
+
+    def test_collect_only_skips_reminders_and_jobs_closing_before_mail(self):
+        mail_day = TODAY + timedelta(days=4)
+        entries = {"saramin:8": Entry("t", "c", "u", "saramin", "설계", TODAY + timedelta(days=3),
+                                      TODAY - timedelta(days=9), fit="상")}
+        jobs = [job("1", deadline=mail_day - timedelta(days=1)), job("2", deadline=mail_day)]
+        d, waiting = build(collected(*jobs), config(), entries, TODAY, mail_day=mail_day)
+        self.assertEqual(d.reminders, [])
+        self.assertEqual([j.job_id for j in waiting], ["2"])
+        self.assertEqual((d.missed, [j.job_id for j in d.excluded_after_lookup]), (1, ["1"]))
 
     def test_excluded_and_flagged(self):
         d, new = build(collected(job("1", location="부산 중구"), job("2", location="서울")), config(), {}, TODAY)
@@ -304,7 +354,7 @@ class CommuteTest(unittest.TestCase):
                   required="Creo 3년", tags=["Creo"], flags=["학력 확인"])
         kakao = FakeKakao({(127.0, 37.0): 45})
         d, _ = build(collected(), self.cfg(), {"saramin:1": e}, TODAY, details={}, kakao=kakao, sleep=NO_SLEEP)
-        c = d.closing[0]
+        c = d.reminders[0]
         self.assertEqual((c.address, c.location, c.summary, c.required, c.tags, c.flags, c.commute_min),
                          ("서울 중구 세종대로 110", "서울 중구", "지그 설계", "Creo 3년", ["Creo"], ["학력 확인"], 45))
 
@@ -313,7 +363,7 @@ class CommuteTest(unittest.TestCase):
                   location="서울 중구")
         d, _ = build(collected(), self.cfg(), {"saramin:1": e}, TODAY, details={},
                      kakao=FakeKakao({(127.0, 37.0): 45}), sleep=NO_SLEEP)
-        self.assertIsNone(d.closing[0].commute_min)
+        self.assertIsNone(d.reminders[0].commute_min)
 
     def test_detail_failures_warned(self):
         def boom(job_id, today):
@@ -520,6 +570,18 @@ class AiStageTest(unittest.TestCase):
         build(collected(*jobs), config(), {}, TODAY, details={"saramin": body_details}, sleep=NO_SLEEP, ai=ai)
         self.assertEqual(ai.bodies, ["본문2", "본문1"])
 
+    def test_cards_sorted_by_fit(self):
+        fits = {"본문1": "중", "본문2": "", "본문3": "상"}
+
+        class Ai(RecordingAi):
+            def analyze(self, body, *a, **kw):
+                r = super().analyze(body, *a, **kw)
+                return AiResult(r.duty, r.required, fits[self.bodies[-1]], "")
+
+        d, _ = build(collected(job("1"), job("2"), job("3")), config(), {}, TODAY,
+                     details={"saramin": body_details}, sleep=NO_SLEEP, ai=Ai())
+        self.assertEqual([j.job_id for j in d.new_by_track["설계"]], ["3", "1", "2"])
+
     def test_ai_order_follows_track_order(self):
         ai = RecordingAi()
         cfg = config()
@@ -535,11 +597,11 @@ class AiStageTest(unittest.TestCase):
         self.assertEqual((d.closing[0].fit, d.closing[0].fit_reason), ("상", "이유"))
 
     def test_realert_uses_history_fit_without_call(self):
-        entries = {"saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY,
+        entries = {"saramin:9": Entry("옛 공고", "c", "u", "saramin", "설계", TODAY + timedelta(days=3), TODAY - timedelta(days=5),
                                       summary="옛 요약", fit="상", fit_reason="옛 이유")}
         ai = RecordingAi()
         d, _ = build(collected(), config(), entries, TODAY, ai=ai)
-        self.assertEqual((d.closing[0].fit, d.closing[0].fit_reason), ("상", "옛 이유"))
+        self.assertEqual((d.reminders[0].fit, d.reminders[0].fit_reason), ("상", "옛 이유"))
         self.assertEqual(ai.bodies, [])
 
     def test_no_ai_digest_ai_none(self):

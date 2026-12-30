@@ -130,11 +130,11 @@ def prune(entries: dict[str, Entry], today: date) -> None:
             del entries[key]
 
 
-# ---- 그날 발송 성공 기록 (data/sent.json): 예약 실행이 하루에 두 번 돌아도 메일은 한 번만 ----
+# ---- 발송 성공 기록 (data/sent.json): 예약 실행이 여러 번 돌아도 메일은 일주일에 한 번만 ----
 
 
 def last_sent(path: Path) -> date | None:
-    """마지막으로 메일 발송에 성공한 날 (KST). 없거나 깨졌으면 None (그날은 다시 보낸다)."""
+    """마지막으로 메일 발송에 성공한 날 (KST). 날짜는 schedule.mark_day 기준. 없거나 깨졌으면 None."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
         return date.fromisoformat(raw["date"])

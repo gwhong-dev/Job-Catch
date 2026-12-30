@@ -1,10 +1,10 @@
 """Job-Catch 실행.
 
-  python run.py            수집 → 메일 발송 → 보낸 기록 저장
+  python run.py            수집해서 쌓기. 월요일 18시(KST)가 지났고 그 주 메일이 아직이면 한 통으로 발송
   python run.py --dry-run  메일 대신 output/mail_<날짜>.html 저장 (기록은 건드리지 않음)
-  python run.py --force    오늘(KST) 이미 보냈어도 다시 보냄
+  python run.py --force    요일 · 시각과 상관없이 지금 보냄
 
-하루 한 번만 보낸다: 그날 발송에 성공한 기록(data/sent.json)이 있으면 수집도 하지 않고 끝낸다.
+메일은 일주일에 한 번, 수집은 하루 한 번 (jobcatch/schedule.py · jobcatch/pending.py). 할 일이 없으면 바로 끝낸다.
 
 공개 실행 로그에 남으므로 건수만 출력한다 (키워드 · 제목 · 설정 내용은 출력하지 않음).
 """
@@ -14,18 +14,17 @@ from __future__ import annotations
 import os
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Mapping
 
-from jobcatch import company, history, jobkorea, mail, saramin
+from jobcatch import company, history, jobkorea, mail, pending, saramin, schedule
 from jobcatch.ai import Gemini
 from jobcatch.commute import Kakao
 from jobcatch.config import ConfigError, load_config
 from jobcatch.digest import DetailFetcher, Fetcher, build, collect
 
 ROOT = Path(__file__).parent
-KST = timezone(timedelta(hours=9))
 
 FETCHERS: dict[str, Fetcher] = {"saramin": saramin.fetch, "jobkorea": jobkorea.fetch}
 DETAILS: dict[str, DetailFetcher] = {"saramin": saramin.fetch_detail, "jobkorea": jobkorea.fetch_detail}
@@ -37,7 +36,7 @@ def main(
     root: Path,
     fetchers: dict[str, Fetcher] | None = None,
     sender: Callable[[str, str, Mapping[str, str]], None] = mail.send,
-    today: date | None = None,
+    now: datetime | None = None,
     details: dict[str, DetailFetcher] | None = None,
     sleep: Callable[[float], None] = time.sleep,
     ai_factory: Callable[[str, str], object] = Gemini,
@@ -45,7 +44,8 @@ def main(
 ) -> int:
     dry_run = "--dry-run" in argv
     force = "--force" in argv
-    today = today or datetime.now(KST).date()
+    now = now or datetime.now(schedule.KST)
+    today = now.date()
     try:
         cfg = load_config(env, root / "config.toml")
     except ConfigError as err:
@@ -53,10 +53,18 @@ def main(
         return 2
 
     sent_path = root / "data" / "sent.json"
-    if not dry_run and not force and history.last_sent(sent_path) == today:
-        # 예약 실행이 늦게 한 번 더 돌거나 손으로 다시 돌린 경우: 사이트 요청 · AI 호출도 아낀다
-        print("오늘 이미 보냄 — 건너뜀")
-        return 0
+    pending_path = root / "data" / "pending.json"
+    held = pending.load(pending_path)
+    sending = dry_run or force or schedule.due(now, history.last_sent(sent_path))
+    mail_day = None if sending else schedule.next_send(now)
+    if not sending:
+        # 할 일이 없으면 사이트 요청 · AI 호출도 하지 않는다 (예약이 여러 번 걸려 있음)
+        if today < schedule.COLLECT_FROM:
+            print(f"쉬는 중 — 수집 {schedule.COLLECT_FROM}, 메일 {schedule.START} 부터")
+            return 0
+        if held.collected == today:
+            print(f"오늘 수집 끝 · 다음 메일 {mail_day} — 건너뜀")
+            return 0
 
     collected = collect(cfg, today, fetchers or FETCHERS, sleep)
     seen_path = root / "data" / "seen.json"
@@ -67,16 +75,22 @@ def main(
     kakao = Kakao(key) if key else None
     ai_key = env.get("GEMINI_API_KEY", "").strip()
     ai = ai_factory(ai_key, cfg.ai_model) if ai_key else None
-    digest, new_jobs = build(
+    digest, waiting = build(
         collected, cfg, entries, today,
         details=details if details is not None else DETAILS, kakao=kakao, sleep=sleep, ai=ai,
-        gather=gather if ai is not None else None,
+        gather=gather if ai is not None else None, held=held.jobs, mail_day=mail_day,
     )
+    digest.missed += held.missed
+    # 같은 날 다시 수집해 성공했으면 그날 실패는 지운다
+    failed_days = {s: rest for s, days in held.failed_days.items()
+                   if (rest := [d for d in days if d != today.isoformat()])}
+    digest.failed_days = {s: len(days) for s, days in failed_days.items()}
 
     counts = ", ".join(f"{mail.SITE_NAMES.get(s, s)} {n}건" for s, n in collected.counts.items())
-    commute_n = sum(1 for j in new_jobs if j.commute_min is not None)
-    print(f"{counts} 수집 · 새 공고 {digest.new_total}건 · 마감임박 {len(digest.closing)}건"
-          f" · 통근 계산 {commute_n}건 · 적합도 하로 뺌 {digest.dropped_low}건")
+    commute_n = sum(1 for j in waiting if j.commute_min is not None)
+    print(f"{counts} 수집 · 이번에 찾은 새 공고 {digest.fresh_total}건 · 메일에 실릴 공고 {digest.new_total}건 · 마감임박 {len(digest.closing)}건"
+          f" · 다시 알림 {len(digest.reminders)}건 · 중복 {digest.duplicates}건"
+          f" · 통근 계산 {commute_n}건 · 적합도 하로 뺌 {digest.dropped_low}건 · 메일 전 마감 {digest.missed}건")
     for site in digest.failed_sites:
         print(f"경고: {mail.SITE_NAMES.get(site, site)} 수집 실패", file=sys.stderr)
     for reason in collected.errors:
@@ -108,6 +122,24 @@ def main(
         elif a.all_failed:
             print("경고: AI 요약 전부 실패", file=sys.stderr)
 
+    if not sending:
+        problems = list(digest.failed_sites)
+        if a is not None and (a.stopped is not None or a.all_failed):
+            problems.append("ai")
+        if digest.commute_failed:
+            problems.append("commute")
+        if digest.detail_failed_sites:
+            problems.append("detail")
+        for what in problems:
+            failed_days.setdefault(what, []).append(today.isoformat())
+        history.record_excluded(entries, digest.excluded_after_lookup, today)
+        history.save(seen_path, entries)
+        # 실패한 사이트가 있으면 수집을 끝낸 날로 적지 않는다: 그날 남은 예약이 다시 수집한다
+        done = held.collected if digest.failed_sites else today
+        pending.save(pending_path, pending.Pending(waiting, done, digest.missed, failed_days))
+        print(f"수집만 함 · 쌓인 공고 {len(waiting)}건 · 다음 메일 {mail_day}")
+        return 0
+
     subject = mail.subject(digest)
     html = mail.render_html(digest)
     size_kb = len(html.encode("utf-8")) / 1024
@@ -129,11 +161,12 @@ def main(
         print(f"메일 발송 실패 ({reason})", file=sys.stderr)
         return 1
 
-    history.record(entries, new_jobs, today)
+    history.record(entries, waiting, today)
     history.record_excluded(entries, digest.excluded_after_lookup, today)
     history.save(seen_path, entries)
-    # 보낸 공고 기록을 먼저 남긴다: 날짜만 남고 공고 기록이 빠지면 다음 날 같은 공고가 다시 나간다
-    history.mark_sent(sent_path, today)
+    # 보낸 공고 기록을 먼저 남긴다: 날짜만 남고 공고 기록이 빠지면 다음 메일에 같은 공고가 다시 나간다
+    pending.save(pending_path, pending.Pending(collected=today))
+    history.mark_sent(sent_path, schedule.mark_day(now))
     print("메일 발송 완료")
     return 0
 

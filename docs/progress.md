@@ -4,19 +4,25 @@
 
 ## 진행 중
 
-- 없음
+- 메일 중요도 · 제외 기준 + 주 1회 메일 PR (브랜치 `claude/notification-improvements-23bd5f`,
+  기준: `docs/decisions/2026-12-30-mail-importance.md`, `docs/decisions/2026-12-30-weekly-mail.md`)
+- ⏸ 메일 알림 멈춤 (12-30 사용자 요청, `daily.yml` 비활성화). **2027-03-01(월) 18시부터 주 1회로 다시 시작** (사용자 결정)
+  PR 이 main 에 들어간 뒤에만 켠다 (먼저 켜면 옛 코드가 매일 메일을 보냄): `gh workflow enable daily.yml --repo gwhong-dev/Job-Catch`
 
 ## 해야 할 일
 
-- PR #13 머지 승인 (사용자)
+- PR 머지 승인 → `daily.yml` 켜기. 켜도 2/22 전에는 아무것도 안 하고, 첫 메일은 3/1 18시 (사용자)
+- 갈래별 제외 단어(`exclude_title`)를 `config.toml` 에 넣고 Secret 다시 올리기 (사용자 확인 뒤)
+- PR #15 처리: 다시 알림이 한 줄이 되어 이미지 글자 · 회사 표를 기록에 둘 필요가 없어짐. 닫을지 결정 (사용자)
 - Gemini 2차 프로젝트 · 키 만들기 (사용자) → Secret `GEMINI_API_KEY_2` 로 올리기 (`docs/decisions/2026-12-04-gemini-free-two-projects.md`)
-- ① AI 결과(이미지 글자 · 회사 정보 · 홈페이지)를 보낸 공고 기록에 저장, 마감임박 카드는 다시 분석 없이 재사용 (`history.py` Entry · record)
 - ② 메일 버튼 [지원함] · [빼기] → mailto → IMAP 으로 읽어 영구 제외 (공개 GitHub 이슈 금지)
 - ③ "이 회사 정보줘" → 홈페이지에서 인재상 · 회사소개 · 사업분야 · 사업제품 파싱 (2차 키 사용), 처리 상태(접수 답장 · Gmail 라벨 · 매일 메일 한 줄)
 
 ## 검토할 일
 
-- PC 예약 (`JobCatchDaily`, 매일 06:30): 다음 날 아침 `C:\ProgramData\JobCatch\trigger.log` 에 `started` 가 찍혔는지 확인.
+- 3/1 첫 메일 로그: `다시 알림` 10건 이하, `메일 크기` 100KB 이하, AI `실패` 가 줄었는지
+- 3/1 전: 2/22 아침 `C:\ProgramData\JobCatch\trigger.log` 에 `started`, 실행 로그에 `수집만 함 · 쌓인 공고 N건` 이 찍히는지
+- PC 예약 (`JobCatchDaily`): 매일 06:30 (2/22 부터) · 월요일 18:00 (3/1 부터).
   배터리에서는 Windows 가 절전 깨우기 타이머를 꺼 둠(전원 옵션 '절전 모드 해제 타이머 허용' DC=사용 안 함): 충전기 꽂아 두거나, 놓치면 켜질 때 바로 실행
 
 - 로컬 `config.toml` ↔ Secret `JOBCATCH_CONFIG` 동기화. 고치면:
